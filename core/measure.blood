@@ -1,0 +1,133 @@
+/// Counts what a year of commits says about somebody.
+namespace vampyr
+
+@derive(std.Json)
+pub struct Said { pub text: str, pub n: u64 }
+
+@derive(std.Json)
+pub struct Facts {
+    pub login: str
+    pub since: i64
+    pub until: i64
+    /// Only `n` of about `total` commits were counted.
+    pub cut: bool
+    pub total: u64
+    /// All commits, and the ones in each hour of the committer's day.
+    pub n: u64
+    pub hours: Vec<u64>
+    pub night: u64
+    pub weekend: u64
+    pub merges: u64
+    pub fixes: u64
+    pub one_word: u64
+    /// The most used one-word messages, two at most.
+    pub words: Vec<Said>
+    pub repeat: Said
+    pub busy_day: i64
+    pub busy: u64
+    pub streak: u64
+    /// The most days between two commits, and the day it ended.
+    pub gap: u64
+    pub back: i64
+    pub active: u64
+    pub off: u64
+    pub prayers: u64
+    pub prayer: str
+    pub regrets: u64
+    pub regret: str
+    pub blood_type: str
+}
+
+priv fn bump(mut tally: Map<str, u64>, key: str) {
+    let n = tally.lookup(key) ?? 0
+    tally.insert(key.clone(), n + 1)
+}
+
+/// The biggest counts first. Equal counts keep the order they were first seen in.
+priv fn top(tally: Map<str, u64>, most: u64) -> Vec<Said> {
+    let out: Vec<Said> = []
+    for key in tally.keys_view() {
+        let n = tally.lookup(key) ?? 0
+        out.push(Said { text: key.clone(), n })
+    }
+    out.sort_by { a, b => b.n.cmp(a.n) }
+    out.truncate(most)
+    out
+}
+
+priv fn short(language: str) -> str {
+    match language {
+        "JavaScript" => "JS",
+        "TypeScript" => "TS",
+        "Python" => "PY",
+        _ => language.clone(),
+    }
+}
+
+/// Main language by commits. The Rh factor is `+` for more than one language.
+priv fn blood_type(s: Sample) -> str {
+    let tally: Map<str, u64> = Map.new()
+    for c in s.commits {
+        if s.repos[c.repo].language is .Some(l) { bump(mut tally, l) }
+    }
+    let first = top(tally, 1)
+    if first.is_empty() { return "O−" }
+    "${short(first[0].text)}${if tally.len() > 1 { "+" } else { "−" }}"
+}
+
+/// `.None` when there is no commit to look at.
+pub fn measure(s: Sample) -> Option<Facts> {
+    if s.commits.is_empty() { return .None }
+    let f = Facts {
+        login: s.login.clone(), since: s.since, until: s.until, cut: s.cut, total: s.total, n: s.commits.len(),
+        hours: Vec.filled(24, 0u64), night: 0, weekend: 0, merges: 0, fixes: 0, one_word: 0, words: [],
+        repeat: Said { text: "", n: 0 }, busy_day: 0, busy: 0, streak: 1, gap: 0, back: 0, active: 0, off: 0,
+        prayers: 0, prayer: "", regrets: 0, regret: "", blood_type: blood_type(s),
+    }
+    let said: Map<str, u64> = Map.new()
+    let words: Map<str, u64> = Map.new()
+    let regrets: Map<str, u64> = Map.new()
+    let per_day: Map<i64, u64> = Map.new()
+    for c in s.commits {
+        f.hours[c.hour] += 1
+        if c.hour < 6 { f.night += 1 }
+        if is_weekend(c.day) { f.weekend += 1 }
+        if first_word(c.message, ["fix", "fixes", "fixed"]) is .Some(_) { f.fixes += 1 }
+        if is_one_word(c.message) { f.one_word += 1; bump(mut words, c.message) }
+        let today = per_day.lookup(c.day) ?? 0
+        per_day.insert(c.day, today + 1)
+        // Merges say what the tool wrote, not the person.
+        if c.merge { f.merges += 1; continue }
+        bump(mut said, c.message)
+        if first_word(c.message, ["please", "pls", "hopefully", "pray"]) is .Some(_) {
+            if f.prayers == 0 { f.prayer = c.message.clone() }
+            f.prayers += 1
+        }
+        if first_word(c.message, ["oops", "sorry", "sigh", "ugh", "whoops"]) is .Some(w) {
+            f.regrets += 1
+            bump(mut regrets, w)
+        }
+    }
+    f.words = top(words, 2)
+    for t in top(said, 1) { f.repeat = Said { text: t.text.clone(), n: t.n } }
+    for t in top(regrets, 1) { f.regret = t.text.clone() }
+
+    let days: Vec<i64> = []
+    for day in per_day.keys_view() {
+        let n = per_day.lookup(day) ?? 0
+        if n > f.busy { f.busy = n; f.busy_day = day }
+        days.push(day)
+    }
+    days.sort()
+    let run: u64 = 1
+    for i in 1..days.len() {
+        let apart = (days[i] - days[i - 1]).to_u64()
+        run = if apart == 1 { run + 1 } else { 1 }
+        f.streak = std.num.max(f.streak, run)
+        if apart > f.gap { f.gap = apart; f.back = days[i] }
+    }
+    f.active = days.len()
+    let span = std.num.min((s.until - s.since + 1).to_u64(), 365)
+    f.off = span - std.num.min(f.active, span)
+    .Some(f)
+}

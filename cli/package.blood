@@ -1,0 +1,7 @@
+Package {
+    name: "vampyr_cli"
+    version: "0.1.0"
+    entry: "vampyr_cli.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    deps: [Dep { name: "vampyr", caps: [] }, Dep { name: "vampyr_card", caps: [] }]
+}

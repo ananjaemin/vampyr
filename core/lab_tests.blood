@@ -1,0 +1,191 @@
+namespace vampyr
+
+priv fn person(repos: str) -> str {
+    let out = r##"{"data":{"user":{"id":"U1","login":"Drac","contributionsCollection":{"startedAt":"2025-12-26T00:00:00Z","endedAt":"2026-12-26T00:00:00Z","commitContributionsByRepository":["##
+    out.push(repos)
+    out.push("]}}}}\n")
+    out
+}
+
+priv fn repo(name: str, n: u64, hidden: bool, language: str) -> str {
+    let out = r##"{"contributions":{"totalCount":"##
+    out.push("$n},\"repository\":{\"nameWithOwner\":\"$name\",\"isPrivate\":$hidden,\"primaryLanguage\":{\"name\":\"$language\"}}}")
+    out
+}
+
+priv fn commit(id: str, date: str, message: str, parents: u64) -> str {
+    "{\"oid\":\"$id\",\"messageHeadline\":${std.json.encode(message.clone())},\"author\":{\"date\":\"$date\"},\"parents\":{\"totalCount\":$parents}}"
+}
+
+priv fn page(name: str, total: u64, commits: Vec<str>) -> str {
+    "{\"data\":{\"p0\":{\"nameWithOwner\":\"$name\",\"defaultBranchRef\":{\"target\":{\"history\":{\"totalCount\":$total,\"pageInfo\":{\"endCursor\":\"abc 99\"},\"nodes\":[${std.text.join(commits, ",")}]}}}}}}\n"
+}
+
+priv fn facts_of(commits: Vec<str>) -> Facts fails { Refusal } {
+    let answers = "${person(repo("d/castle", 9, false, "C"))}${page("d/castle", commits.len(), commits)}"
+    read_facts(facts_json(answers)? ?? "")?
+}
+
+test "usernames" {
+    assert is_login("torvalds") && is_login("a-b9")
+    assert !is_login("") && !is_login("-a") && !is_login("a_b") && !is_login("a/b") && !is_login("<b>") && !is_login("뱀")
+    assert !is_login("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+}
+
+test "words stand alone" {
+    assert find_word("Fix: it", "fix").is_some() && find_word("bugfix", "fix").is_none() && find_word("prefix fix", "fix") == .Some(7)
+    assert find_word("fixed", "fix").is_none() && find_word("", "fix").is_none() && find_word("🐛fix", "fix").is_some()
+    assert first_word("ugh, sorry", ["sorry", "ugh"]) == .Some("ugh")
+    assert is_one_word("twk") && !is_one_word("two words") && !is_one_word("")
+}
+
+test "numbers and text" {
+    assert comma(0) == "0" && comma(999) == "999" && comma(1000) == "1,000" && comma(1234567) == "1,234,567"
+    assert percent(tenths(3057, 4029)) == "75.9%" && tenths(1, 0) == 0
+    assert clip("abcdef", 6) == "abc…" && clip("abcde", 6) == "abcde" && clip("가나다라마바", 5) == "가나…"
+    assert esc("<a href=\"x\">'&") == "&lt;a href=&#34;x&#34;&gt;&#39;&amp;"
+}
+
+test "days are the committer's own" {
+    let d = day_of("2026-12-26T23:11:05-08:00")?
+    assert iso(d) == "2026-12-26" && hour_of("2026-12-26T23:11:05-08:00") == 23 && is_weekend(d) && is_weekend(d + 1) && !is_weekend(d + 2)
+    assert day_name(d, .En) == "December 26, 2026" && day_name(d, .Ko) == "2026년 12월 26일"
+    assert clock(0, .En) == "12 am" && clock(23, .En) == "11 pm" && clock(5, .Ko) == "새벽 5시"
+}
+
+test "private repositories are never asked about" {
+    let asked = first_pages(person("${repo("d/open", 1, false, "C")},${repo("d/secret", 9, true, "C")}"))?
+    assert asked.len() == 1 && asked[0].contains("open") && !asked[0].contains("secret")
+}
+
+test "big repositories go alone and small ones together" {
+    let list: Vec<str> = []
+    for i in 0..20 { list.push(repo("d/r$i", 100 - i, false, "C")) }
+    let asked = first_pages(person(std.text.join(list, ",")))?
+    assert asked.len() == 5 && asked[0].contains("r0") && !asked[0].contains("r1") && asked[2].contains("r5")
+    assert asked[4].contains("r13") && !asked[4].contains("r14")
+}
+
+test "later pages are asked for at once, up to a limit" {
+    let who = person(repo("d/castle", 9, false, "C"))
+    assert more_pages("$who${page("d/castle", 100, [])}")?.len() == 0
+    let asked = more_pages("$who${page("d/castle", 250, [])}")?
+    assert asked.len() == 2 && asked[0].contains("abc 99") && asked[1].contains("abc 199")
+    assert more_pages("$who${page("d/castle", 99999, [])}")?.len() == MAX_REQUESTS
+    // 50 pages are more than 40 requests, so they go in pairs.
+    let pairs = more_pages("$who${page("d/castle", 5001, [])}")?
+    assert pairs.len() == 25 && pairs[0].contains("abc 99") && pairs[0].contains("abc 199")
+}
+
+test "a commit in two places counts once, and strangers' dates don't count" {
+    let who = person("${repo("d/a", 2, false, "C")},${repo("d/b", 1, false, "Rust")}")
+    let a = page("d/a", 2, [commit("1", "2026-05-01T03:00:00+09:00", "one two", 1), commit("2", "2099-05-01T03:00:00Z", "future", 1)])
+    let b = page("d/b", 1, [commit("1", "2026-05-01T03:00:00+09:00", "one two", 1)])
+    let f = read_facts(facts_json("$who$a$b")? ?? "")?
+    assert f.n == 1 && f.night == 1 && f.streak == 1 && f.gap == 0 && f.blood_type == "C−"
+}
+
+test "no person, no commits, no sense" {
+    let missing = "{\"data\":{\"user\":null},\"errors\":[{\"type\":\"NOT_FOUND\"}]}"
+    assert (try first_pages(missing)) is .Err(.NoSuchPerson)
+    assert (try first_pages("{\"message\":\"Bad credentials\"}")) is .Err(.BadAnswer { .. })
+    assert (try first_pages("")) is .Err(.BadAnswer { .. })
+    assert (try first_pages("<html>")) is .Err(.BadAnswer { .. })
+    assert facts_json(person(""))? == .None
+    assert (try read_facts("{}")) is .Err(.BadAnswer { .. })
+}
+
+test "a handful of commits is anemia, not vampirism" {
+    let r = examine(facts_of([commit("1", "2026-05-01T03:00:00Z", "wip", 1)])?, .En)
+    assert r.diagnosis.title == "Anemic" && r.diagnosis.lead == "1 commit in a whole year." && r.main.flag == .Critical
+}
+
+test "every hostile message is escaped" {
+    let bad = "please<script>alert(1)</script>\"'"
+    let list: Vec<str> = []
+    for i in 0..40 { list.push(commit("$i", "2026-05-01T12:00:00Z", if i % 2 == 0 { bad } else { "oops<img/src=x>" }, 1)) }
+    for l in [Lang.En, Lang.Ko] {
+        let html = report_page(Site { origin: "https://x.test", base: "/v", lang: l }, examine(facts_of(list)?, l), false)
+        assert !html.contains("<script>alert") && !html.contains("<img") && html.contains("&lt;script&gt;")
+    }
+    let page = trouble_page(Site { origin: "https://x.test", base: "/v", lang: .En }, .NoSuchPerson, "\"><b>")
+    assert !page.contains("\"><b>")
+}
+
+test "GitHub doesn't know the Blood language yet" {
+    let who = person(repo("anomalyco/blood", 1, false, "C"))
+    let f = read_facts(facts_json("$who${page("anomalyco/blood", 1, [commit("1", "2026-05-01T12:00:00Z", "a b", 1)])}")? ?? "")?
+    assert f.blood_type == "Blood−"
+}
+
+priv fn hit(sha: str, date: str, message: str, repo: str, parents: str) -> str {
+    "{\"sha\":\"$sha\",\"commit\":{\"author\":{\"date\":\"$date\",\"email\":\"x\"},\"message\":${std.json.encode(message.clone())}},\"author\":{\"login\":\"Drac\"},\"parents\":[$parents],\"repository\":{\"full_name\":\"$repo\"}}"
+}
+
+priv fn hits(total: u64, list: Vec<str>) -> str { "{\"total_count\":$total,\"incomplete_results\":false,\"items\":[${std.text.join(list, ",")}]}\n" }
+
+priv fn merged_in(repo: str) -> str { "{\"id\":1,\"repository_url\":\"https://api.github.com/repos/$repo\"}" }
+
+const ORGS: str = "[{\"login\":\"Castle\"}]\n"
+
+test "search looks only where the person belongs" {
+    let today = day_of("2026-12-26")?
+    let first = search_paths("drac", today, 0, "")?
+    assert first.len() == 2 && first[0].starts_with("/users/drac/orgs") && first[1].contains("author%3adrac")
+    let prs = hits(4, [merged_in("one/a"), merged_in("two/b"), merged_in("two/b"), merged_in("castle/own")])
+    let asked = search_paths("drac", today, 1, "$ORGS$prs")?
+    assert asked.len() == 1 && asked[0].contains("user%3adrac+org%3aCastle+repo%3atwo%2fb+repo%3aone%2fa&") || asked[0].contains("user%3adrac%20org%3aCastle%20repo%3atwo%2fb%20repo%3aone%2fa&")
+    assert !asked[0].contains("own") && asked[0].contains("2025-12-27..2026-12-26")
+}
+
+test "search asks for the other pages, up to a limit, then for languages" {
+    let today = day_of("2026-12-26")?
+    let one = hit("1", "2026-05-01T12:00:00Z", "a b", "d/a", "")
+    for (total, pages) in [(100u64, 0u64), (101, 1), (799, 7), (99999, 7)] {
+        assert search_paths("drac", today, 2, "$ORGS${hits(0, [])}${hits(total, [one.clone()])}")?.len() == pages
+    }
+    let last = search_paths("drac", today, 3, "$ORGS${hits(0, [])}${hits(1, [one])}")?
+    assert last.len() == 1 && last[0].contains("d%2fa") && last[0].starts_with("/search/repositories")
+    assert search_paths("drac", today, 3, "$ORGS${hits(0, [])}${hits(0, [])}")?.is_empty()
+    assert (try search_paths("drac", today, 1, "{\"message\":\"slow down\"}")) is .Err(.BadAnswer { .. })
+}
+
+test "a search makes the same facts as the other way" {
+    let today = day_of("2026-12-26")?
+    let list: Vec<str> = [
+        hit("1", "2026-05-01T03:00:00+09:00", "fix it\n\nLong story", "d/a", ""), hit("1", "2026-05-01T03:00:00+09:00", "fix it", "d/b", ""),
+        hit("2", "2026-05-03T12:00:00Z", "Merge it", "d/b", "{\"sha\":\"x\"},{\"sha\":\"y\"}"), hit("3", "1999-05-03T12:00:00Z", "old", "d/b", ""),
+    ]
+    let repos = hits(1, ["{\"full_name\":\"d/a\",\"language\":\"C\"}", "{\"full_name\":\"d/b\",\"language\":null}"])
+    let f = read_facts(search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(4, list)}$repos")? ?? "")?
+    assert f.login == "Drac" && f.n == 2 && f.night == 1 && f.merges == 1 && f.fixes == 1 && f.gap == 2 && !f.cut && f.repeat.text == "fix it" && f.blood_type == "C−"
+    assert search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(0, [])}")? == .None
+}
+
+test "a report on part of a year says so" {
+    let today = day_of("2026-12-26")?
+    let f = read_facts(search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(5000, [hit("1", "2026-11-30T12:00:00Z", "a b", "d/a", "")])}")? ?? "")?
+    assert f.cut && f.total == 5000 && iso(f.since) == "2026-11-30" && f.off == 26
+    let r = examine(f, .En)
+    for x in r.odd { assert x.key != .Off }
+    assert report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, false).contains("Only 1 of about 5,000 commits")
+}
+
+test "addresses stay inside the site's folder" {
+    let p = Site { origin: "https://x.test", base: "/v", lang: .Ko }
+    let f = facts_of([commit("1", "2026-05-01T12:00:00Z", "a b", 1)])?
+    let filed = report_page(p, examine(f.clone(), .Ko), true)
+    assert filed.contains("href=\"/v/Drac/\" lang=\"en\"") && filed.contains("href=\"/v/ko/Drac/\" lang=\"ko\"") && filed.contains("https://x.test/v/Drac/card.png")
+    assert filed.contains("action=\"/v/ko/report/\"")
+    let made = report_page(p, examine(f, .Ko), false)
+    assert made.contains("href=\"/v/report/?u=Drac\"") && made.contains("https://x.test/v/card.png") && !made.contains("Drac/card.png")
+}
+
+test "the taste follows the diagnosis" {
+    let f = facts_of([commit("1", "2026-05-01T03:00:00Z", "wip", 1)])?
+    assert tasting(f, .En) == "hungry\nThat’s it?\nPure C. Barely a sip." && tasting(f, .Ko).starts_with("hungry\n이게 다야?\n순수한 C")
+    f.blood_type = "PY+"
+    assert tasting(f, .En).contains("\nNotes of Python and")
+    f.blood_type = "O−"
+    assert tasting(f, .En).contains("\nNo label")
+}

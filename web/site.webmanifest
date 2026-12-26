@@ -1,0 +1,14 @@
+{
+  "name": "vampyr: a blood test for your GitHub",
+  "short_name": "vampyr",
+  "start_url": ".",
+  "display": "browser",
+  "background_color": "#cfd8dc",
+  "theme_color": "#cfd8dc",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

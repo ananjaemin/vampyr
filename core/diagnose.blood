@@ -1,0 +1,280 @@
+/// Turns the counts into lab results and one diagnosis. The rules are the same for everybody.
+/// The normal ranges are made up.
+namespace vampyr
+
+@derive(Copy, Eq, std.Json)
+pub enum Key { Merges, OneWord, Repeat, Busy, Streak, Off, Night, Weekend, Fixes, Prayer, Regret, Gap, Volume }
+
+@derive(Copy, Eq, std.Json)
+pub enum Flag { Critical, High, Low, Normal }
+
+/// One line of the lab report. `limit` is where its scale ends.
+@derive(std.Json)
+pub struct Result {
+    pub key: Key
+    pub flag: Flag
+    pub value: f64
+    pub low: f64
+    pub high: f64
+    pub limit: f64
+    /// How far outside the normal range it is.
+    pub worry: f64
+    pub label: str
+    pub note: str
+    pub reading: str
+    pub range: str
+}
+
+@derive(std.Json)
+pub struct Diagnosis { pub key: Key, pub healthy: bool, pub title: str, pub lead: str, pub summary: str, pub rx: str }
+
+@derive(std.Json)
+pub struct Report { pub facts: Facts, pub lang: Lang, pub diagnosis: Diagnosis, pub main: Result, pub odd: Vec<Result>, pub normal: Vec<Result> }
+
+@derive(Copy, Eq)
+priv enum Unit { Percent, Days, Commits, Times }
+
+/// `value` is in tenths for a percentage.
+priv fn result(l: Lang, key: Key, value: u64, low: u64, high: u64, unit: Unit, label: str, note: str) -> Result {
+    let v = if unit == .Percent { value.to_f64() / 10.0 } else { value.to_f64() }
+    let (lo, hi) = (low.to_f64(), high.to_f64())
+    let flag = if v > hi { Flag.High } else if v < lo { Flag.Low } else { Flag.Normal }
+    let worry = match flag { .High => v / std.num.max(hi, 0.25), .Low => lo / std.num.max(v, 0.5), _ => 0.0 }
+    let bounds = if low == high { "$low" } else { "${comma(low)}–${comma(high)}" }
+    Result {
+        key, flag, value: v, low: lo, high: hi, worry,
+        limit: if high > 0 && v > hi * 8.0 { hi * 4.0 } else { std.num.max(v, hi) * 1.25 },
+        label: label.clone(), note: note.clone(),
+        reading: match unit {
+            .Percent => percent(value),
+            .Commits => "${comma(value)}${l.pick("", "개")}",
+            .Times => "${comma(value)}${l.pick("", "번")}",
+            .Days => "${comma(value)}${l.pick(if value == 1 { " day" } else { " days" }, "일")}",
+        },
+        range: match unit { .Percent => "$bounds%", .Commits | .Times => bounds.clone(), .Days => "$bounds${l.pick(" days", "일")}" },
+    }
+}
+
+priv fn quoted(l: Lang, w: Said) -> str {
+    let text = clip(w.text, 40)
+    if l == .Ko { "“$text” ${w.n}번" } else { "“$text” ${times(w.n)}" }
+}
+
+priv fn times(n: u64) -> str { if n == 1 { "1 time" } else { "${comma(n)} times" } }
+
+priv fn commits(n: u64) -> str { if n == 1 { "1 commit" } else { "${comma(n)} commits" } }
+
+/// Whether the counted commits reach back a year. The public search stops earlier for busy people.
+priv fn whole_year(f: Facts) -> bool { f.until - f.since >= 364 }
+
+/// Every result this person's counts give, in the order they were taken.
+pub fn results(f: Facts, l: Lang) -> Vec<Result> {
+    let out: Vec<Result> = []
+    out.push(result(l, .Merges, tenths(f.merges, f.n), 0, 15, .Percent, l.pick("Foreign cells", "외부 세포"),
+        if f.merges == 0 { l.pick("No merge commits found", "머지 커밋 없음") }
+        else { l.pick("${commits(f.merges)} ${if f.merges == 1 { "merges" } else { "merge" }} other branches", "다른 브랜치를 합친 커밋 ${comma(f.merges)}개") }))
+    let words = ""
+    for w in f.words { if !words.is_empty() { words.push(", ") }; words.push(quoted(l, w)) }
+    out.push(result(l, .OneWord, tenths(f.one_word, f.n), 0, 5, .Percent, l.pick("One-word messages", "한 단어 메시지"),
+        if words.is_empty() { l.pick("None found", "없음") } else { words }))
+    if f.repeat.n > 0 {
+        let text = clip(f.repeat.text, 60)
+        out.push(result(l, .Repeat, f.repeat.n, 0, 10, .Times, l.pick("Repetition", "반복 증상"),
+            l.pick("Times the message was just “$text”", "메시지가 “$text”뿐인 커밋")))
+    }
+    out.push(result(l, .Busy, f.busy, 1, 20, .Commits, l.pick("Peak pressure", "최고 혈압"),
+        l.pick("Commits on ${day_name(f.busy_day, l)}", "${day_name(f.busy_day, l)} 하루 커밋")))
+    out.push(result(l, .Streak, f.streak, 1, 14, .Days, l.pick("Longest streak", "최장 연속 커밋"),
+        l.pick("In a row, no day off", "하루도 안 쉰 기간")))
+    if whole_year(f) {
+        out.push(result(l, .Off, f.off, 100, 250, .Days, l.pick("Rest", "휴식"),
+            l.pick("Days without a public commit this year", "1년 동안 공개 커밋이 없던 날")))
+    }
+    let night = tenths(f.night, f.n)
+    out.push(result(l, .Night, night, 0, 5, .Percent, l.pick("Night activity", "야행성"),
+        if night > 50 { l.pick("Commits from midnight to 6 am", "자정부터 새벽 6시까지의 커밋") }
+        else { l.pick("Sleeps at night. Suspicious", "밤에 잠. 수상함") }))
+    out.push(result(l, .Weekend, tenths(f.weekend, f.n), 10, 25, .Percent, l.pick("Weekend activity", "주말 활동"),
+        l.pick("Commits on Saturday and Sunday", "토요일과 일요일의 커밋")))
+    let fix = tenths(f.fixes, f.n)
+    out.push(result(l, .Fixes, fix, 10, 20, .Percent, l.pick("“Fix” commits", "“fix” 커밋"),
+        if fix >= 100 && fix <= 200 { l.pick("Breaks things at a healthy rate", "건강한 속도로 고장 내는 중") }
+        else { l.pick("${commits(f.fixes)} ${if f.fixes == 1 { "fixes" } else { "fix" }} something", "뭔가를 고친 커밋 ${comma(f.fixes)}개") }))
+    if f.prayers > 0 {
+        out.push(result(l, .Prayer, f.prayers, 0, 0, .Times, l.pick("Prayer", "기도 수치"), "“${clip(f.prayer, 52)}”"))
+    }
+    if f.regrets > 0 {
+        out.push(result(l, .Regret, f.regrets, 0, 0, .Times, l.pick("Regret", "후회 수치"),
+            l.pick("Commits that say “${f.regret}”", "“${f.regret}”라고 쓴 커밋")))
+    }
+    out
+}
+
+/// Results that only appear when they are the diagnosis.
+priv fn special(f: Facts, l: Lang, key: Key) -> Option<Result> {
+    match key {
+        .Gap => .Some(result(l, .Gap, f.gap, 0, 30, .Days, l.pick("Vital signs", "생체 신호"),
+            l.pick("Longest gap between public commits", "공개 커밋이 끊긴 가장 긴 기간"))),
+        .Volume => .Some(volume(f, l)),
+        _ => .None,
+    }
+}
+
+priv fn volume(f: Facts, l: Lang) -> Result {
+    result(l, .Volume, f.n, 100, 1000, .Commits, l.pick("Red cell count", "적혈구 수"),
+        l.pick("Public commits in the whole year", "1년 동안의 공개 커밋"))
+}
+
+/// Commits per working day above which the patient is probably not working alone.
+priv const MACHINE_PACE: f64 = 30.0
+
+priv fn is_machine(f: Facts) -> bool { f.n.to_f64() / f.active.to_f64() >= MACHINE_PACE }
+
+/// The rule that is furthest over its line wins. Below 1 nothing is wrong. The lines are set so
+/// that well-known developers spread over all the diagnoses, and some come out healthy.
+priv fn cause(f: Facts) -> Option<Key> {
+    let n = f.n.to_f64()
+    let rules: [(Key, f64); 10] = [
+        (.Volume, 25.0 / n),
+        (.Night, f.night.to_f64() / n / 0.20),
+        (.Merges, f.merges.to_f64() / n / 0.40),
+        (.OneWord, f.one_word.to_f64() / n / 0.20),
+        (.Busy, std.num.max(n / f.active.to_f64() / 12.0, f.busy.to_f64() / 220.0)),
+        // Two days in seven are 28.6%, so this is more than chance.
+        (.Weekend, f.weekend.to_f64() / n / 0.31),
+        (.Fixes, f.fixes.to_f64() / n / 0.33),
+        (.Gap, f.gap.to_f64() / 60.0),
+        (.Streak, f.streak.to_f64() / 60.0),
+        (.Repeat, if f.repeat.n < 10 { 0.0 } else { f.repeat.n.to_f64() / n / 0.08 }),
+    ]
+    let best: Option<Key> = .None
+    let most = 1.0
+    for (key, score) in rules { if score > most { most = score; best = .Some(key) } }
+    best
+}
+
+priv fn say(key: Key, title: str, lead: str, summary: str, rx: str) -> Diagnosis {
+    Diagnosis { key, healthy: false, title: title.clone(), lead: lead.clone(), summary: summary.clone(), rx: rx.clone() }
+}
+
+/// `part` of `whole` in whole percent, rounded half up.
+priv fn whole(part: u64, all: u64) -> u64 { (part * 200 + all) / (all * 2) }
+
+priv fn counted(l: Lang, w: Said) -> str { "“${clip(w.text, 24)}”${l.pick(" ", "")}(${if l == .En { times(w.n) } else { "${w.n}번" }})" }
+
+pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
+    let en = l == .En
+    let .Some(key) = cause(f) else {
+        return Diagnosis {
+            key: .Night, healthy: true, title: l.pick("Healthy", "건강함"), lead: l.pick("Nothing to report.", "특이 사항이 없습니다."),
+            summary: l.pick("We ran the test twice.", "두 번 검사했습니다."), rx: l.pick("Come back when something is wrong.", "문제가 생기면 다시 오세요."),
+        }
+    }
+    match key {
+        .Night => {
+            let (top, low) = (extreme(f.hours, true), extreme(f.hours, false))
+            if en { say(key, "Vampire", "${commits(f.night)} after midnight.",
+                "The busiest hour is ${clock(top, l)}. The quietest is ${clock(low, l)}.",
+                "Fifteen minutes of sunlight a day. Close the laptop before the birds start. Avoid garlic.") }
+            else { say(key, "뱀파이어", "자정 이후 커밋이 ${comma(f.night)}개입니다.",
+                "가장 활발한 시간은 ${clock(top, l)}, 가장 조용한 시간은 ${clock(low, l)}입니다.",
+                "하루 15분 햇빛을 쬐세요. 새가 울기 전에 노트북을 덮으세요. 마늘은 피하세요.") }
+        },
+        .Merges => {
+            let tired = f.gap <= 2
+            if en { say(key, "Universal\nrecipient", "Runs on donated code.", "${comma(f.merges)} of ${commits(f.n)} are merges.",
+                "${if tired { "Take two days off in a row. " } else { "" }}Keep accepting donations, but check the type first.") }
+            else { say(key, "만능 수혈자", "남이 준 코드로 삽니다.", "커밋 ${comma(f.n)}개 중 ${comma(f.merges)}개가 머지입니다.",
+                "${if tired { "이틀 연속으로 쉬어 보세요. " } else { "" }}수혈은 계속 받되 혈액형부터 확인하세요.") }
+        },
+        .OneWord => {
+            let first = clip(f.words[0].text, 24)
+            let a = counted(l, f.words[0])
+            let b = if f.words.len() > 1 { "${l.pick(" and ", ", ")}${counted(l, f.words[1])}" } else { "" }
+            if en { say(key, "Speechless", "${whole(f.one_word, f.n)}% of commits are one word.", "Mostly $a$b.",
+                "Two words per commit, twice a day. Try saying “$first” to a doctor.") }
+            else { say(key, "말문 막힘", "커밋의 ${whole(f.one_word, f.n)}%가 한 단어입니다.", "주로 $a$b입니다.",
+                "커밋마다 두 단어씩, 하루 두 번 복용하세요. 의사에게 “$first”라고 말해 보세요.") }
+        },
+        .Busy => {
+            let pace = (f.n * 2 + f.active) / (f.active * 2)
+            let text = clip(f.repeat.text, 40)
+            if is_machine(f) {
+                return if en { say(key, "Cyborg", "${commits(f.busy)} in one day.", "The average working day has $pace. We found oil in the sample.",
+                    "Unplug at night. Change the oil every 10,000 commits. Let a human read one of them.") }
+                else { say(key, "사이보그", "하루에 커밋 ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다. 검체에서 기름이 나왔습니다.",
+                    "밤에는 전원을 끄세요. 커밋 10,000개마다 오일을 가세요. 하나쯤은 사람이 읽게 하세요.") }
+            }
+            if en { say(key, "Racing\npulse", "${commits(f.busy)} in one day.", "The average working day has $pace.",
+                "Breathe between commits. Squash before bed.${if text.is_empty() { "" } else { " After the next “$text”, step away from the keyboard." }}") }
+            else { say(key, "맥박 폭주", "하루에 커밋 ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다.",
+                "커밋 사이에 숨을 쉬세요. 자기 전에 스쿼시하세요.${if text.is_empty() { "" } else { " 다음 “$text” 커밋 뒤에는 키보드에서 떨어지세요." }}") }
+        },
+        .Weekend =>
+            if en { say(key, "Moonlighter", "${whole(f.weekend, f.n)}% of commits land on a weekend.", "Weekdays are for recovering.",
+                "Tell Monday you exist. Do not mention this test at work.") }
+            else { say(key, "주말 인간", "커밋의 ${whole(f.weekend, f.n)}%가 주말에 나옵니다.", "평일은 회복 기간입니다.",
+                "월요일에게도 존재를 알리세요. 회사에는 이 검사 이야기를 하지 마세요.") },
+        .Fixes =>
+            if en { say(key, "Open\nwound", "${whole(f.fixes, f.n)}% of commits fix something.", "${commits(f.fixes)} later, it is still bleeding.",
+                "Apply tests to the affected area. Change the dressing before every release.") }
+            else { say(key, "벌어진 상처", "커밋의 ${whole(f.fixes, f.n)}%가 뭔가를 고칩니다.", "${comma(f.fixes)}번 고쳤지만 아직 피가 납니다.",
+                "환부에 테스트를 바르세요. 배포 전마다 붕대를 갈아 주세요.") },
+        .Gap =>
+            if en { say(key, "Undead", "No sign of life for ${comma(f.gap)} days.", "Rose on ${day_name(f.back, l)} and committed again.",
+                "Do not bury yet. Keep a laptop near the coffin.") }
+            else { say(key, "언데드", "${comma(f.gap)}일 동안 생체 신호가 없었습니다.", "${day_name(f.back, l)}에 되살아나 다시 커밋했습니다.",
+                "아직 묻지 마세요. 관 옆에 노트북을 두세요.") },
+        .Streak =>
+            if en { say(key, "Won’t\nclot", "${comma(f.streak)} days without stopping.", "Only ${comma(f.off)} days off ${if whole_year(f) { "all year" } else { "since ${month_name(f.since, l)}" }}.",
+                "Apply pressure. Skip one day. The contribution graph will forgive you.") }
+            else { say(key, "지혈 불가", "${comma(f.streak)}일 동안 멈추지 않았습니다.", "${if whole_year(f) { "1년 동안" } else { "${month_name(f.since, l)}부터" }} ${comma(f.off)}일만 쉬었습니다.",
+                "꾹 눌러 주세요. 하루만 쉬세요. 잔디밭은 용서해 줄 겁니다.") },
+        .Repeat => {
+            let text = clip(f.repeat.text, 24)
+            if en { say(key, "Echo\nsyndrome", "Said “$text” ${times(f.repeat.n)}.", "That is ${whole(f.repeat.n, f.n)}% of everything.",
+                "Describe the change to a friend. Write down what you said. Commit that.") }
+            else { say(key, "메아리 증후군", "“$text”를 ${comma(f.repeat.n)}번 말했습니다.", "전체 커밋의 ${whole(f.repeat.n, f.n)}%입니다.",
+                "바꾼 내용을 친구에게 설명하세요. 방금 한 말을 받아 적으세요. 그걸 커밋하세요.") }
+        },
+        _ =>
+            if en { say(.Volume, "Anemic", "${commits(f.n)} in a whole year.", "We needed a second needle to find a sample.",
+                "One small commit a day, with food. Private repositories do not show up in this test.") }
+            else { say(.Volume, "빈혈", "1년 동안 커밋이 ${comma(f.n)}개입니다.", "바늘을 두 번 찔러서야 검체를 찾았습니다.",
+                "작은 커밋을 하루 한 번, 식후에 복용하세요. 비공개 저장소는 이 검사에 나오지 않습니다.") },
+    }
+}
+
+/// The first hour with the most commits, or the fewest.
+priv fn extreme(hours: [u64], most: bool) -> u64 {
+    let at: u64 = 0
+    for h in 1..hours.len() {
+        if (most && hours[h] > hours[at]) || (!most && hours[h] < hours[at]) { at = h }
+    }
+    at
+}
+
+/// Normal results worth showing, the most telling first.
+priv fn rank(k: Key) -> u64 {
+    match k { .Night => 0, .Fixes => 1, .Weekend => 2, .Off => 3, .Busy => 4, .Streak => 5, .Repeat => 6, .OneWord => 7, .Merges => 8, _ => 9 }
+}
+
+/// The diagnosis, its result, up to four more abnormal results and two normal ones.
+pub fn examine(move f: Facts, l: Lang) -> Report {
+    let d = diagnose(f, l)
+    let odd: Vec<Result> = []
+    let normal: Vec<Result> = []
+    let main = special(f, l, d.key)
+    for r in move results(f, l) {
+        if main.is_none() && r.key == d.key { main = .Some(r) }
+        else if r.flag == .Normal { normal.push(r) }
+        else { odd.push(r) }
+    }
+    odd.sort_by { a, b => b.worry.cmp(a.worry) }
+    odd.truncate(4)
+    normal.sort_by { a, b => rank(a.key).cmp(rank(b.key)) }
+    normal.truncate(2)
+    let first = main ?? volume(f, l)
+    if !d.healthy { first.flag = .Critical }
+    Report { facts: f, lang: l, diagnosis: d, main: first, odd, normal }
+}

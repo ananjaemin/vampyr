@@ -1,0 +1,21 @@
+/// The two halves of a test. The facts are small and hold everything a report needs, so they can be
+/// kept and the page made again without asking GitHub.
+namespace vampyr
+
+/// GitHub's answers to facts, as JSON. `.None` when there are no public commits in the past year.
+pub fn facts_json(answers: [u8]) -> Option<str> fails { Refusal } {
+    let .Some(f) = measure(read_sample(answers)?) else { return .None }
+    .Some(std.json.encode(f))
+}
+
+/// The same from public search. `today` is the day the test was started on.
+pub fn search_facts_json(login: str, today: i64, answers: [u8]) -> Option<str> fails { Refusal } {
+    let .Some(f) = measure(read_search(login, today, answers)?) else { return .None }
+    .Some(std.json.encode(f))
+}
+
+pub fn read_facts(facts: str) -> Facts fails { Refusal } {
+    let f: Facts = std.json.decode(facts) catch { e => fail .BadAnswer { why: "$e" } }
+    if f.hours.len() != 24 || f.n == 0 || f.active == 0 { fail .BadAnswer { why: "facts" } }
+    f
+}

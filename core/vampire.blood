@@ -1,0 +1,81 @@
+/// The vampire who drinks while a test runs, and what it says about the taste.
+namespace vampyr
+
+/// He comes up behind the person's picture, which goes between these two.
+priv const VAMPIRE_BACK: str = r##"<svg viewBox="90 0 300 520" aria-hidden="true">
+<defs>
+<linearGradient id="v-skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f6faf8"/><stop offset=".55" stop-color="#e3ebe8"/><stop offset="1" stop-color="#bccbcb"/></linearGradient>
+<linearGradient id="v-hair" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#36424e"/><stop offset=".4" stop-color="#1a2129"/><stop offset="1" stop-color="#0d1116"/></linearGradient>
+<linearGradient id="v-lining" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b5172f"/><stop offset="1" stop-color="#5c0c1c"/></linearGradient>
+<linearGradient id="v-green" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7f9d3f" stop-opacity="0"/><stop offset="1" stop-color="#7f9d3f" stop-opacity=".75"/></linearGradient>
+<radialGradient id="v-blush"><stop stop-color="#d9233f" stop-opacity=".6"/><stop offset="1" stop-color="#d9233f" stop-opacity="0"/></radialGradient>
+</defs>
+<g class="cape">
+<path d="M240 300C160 280 60 200 -46 70C-62 190 -58 310 -34 436Q22 392 62 474Q112 430 152 508Q204 474 240 516Q276 474 328 508Q368 430 418 474Q458 392 514 436C538 310 542 190 526 70C420 200 320 280 240 300Z" fill="#14191f"/>
+<path d="M240 318C156 300 60 226 -32 112C-42 210 -38 306 -22 404Q28 370 66 446Q114 406 156 482Q204 450 240 488Q276 450 324 482Q366 406 414 446Q452 370 502 404C518 306 522 210 512 112C420 226 324 300 240 318Z" fill="url(#v-lining)"/>
+<path d="M220 312C140 330 40 340 -22 404M224 320C160 350 100 380 66 446M232 326C200 370 170 420 156 482M260 312C340 330 440 340 502 404M256 320C320 350 380 380 414 446M248 326C280 370 310 420 324 482" fill="none" stroke="#3f0813" stroke-width="3" stroke-linecap="round"/>
+</g>
+<g class="head">
+<path d="M170 176C152 160 136 150 120 134C122 172 138 208 172 218ZM310 176C328 160 344 150 360 134C358 172 342 208 308 218Z" fill="url(#v-skin)"/>
+<path d="M166 184C154 173 144 165 134 156C138 180 148 199 168 207ZM314 184C326 173 336 165 346 156C342 180 332 199 312 207Z" fill="#d3a9ac" opacity=".75"/>
+<path d="M164 164C164 112 200 92 240 92S316 112 316 164C316 206 306 240 284 266C270 282 256 290 240 290S210 282 196 266C174 240 164 206 164 164Z" fill="url(#v-skin)"/>
+<path d="M160 190C146 108 182 56 240 56S334 108 320 190C318 168 312 150 300 138C284 122 262 124 240 152C218 124 196 122 180 138C168 150 162 168 160 190Z" fill="url(#v-hair)"/>
+<path d="M240 196C237 210 233 218 234 223Q240 228 246 223" fill="none" stroke="#9fb1b3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<g class="blush"><circle cx="190" cy="222" r="26" fill="url(#v-blush)"/><circle cx="290" cy="222" r="26" fill="url(#v-blush)"/></g>
+<g fill="#14191f" stroke="#14191f" stroke-width="2" stroke-linejoin="round"><path class="brow left" d="M180 172C192 158 210 158 226 172C210 166 194 166 180 172Z"/><path class="brow right" d="M300 172C288 158 270 158 254 172C270 166 286 166 300 172Z"/></g>
+<g class="open"><path d="M180 194Q202 176 226 197Q203 210 180 194ZM300 194Q278 176 254 197Q277 210 300 194Z" fill="#fff"/>
+<g class="gaze"><circle cx="205" cy="194" r="9" fill="#b5172f"/><circle cx="275" cy="194" r="9" fill="#b5172f"/><circle cx="205" cy="194" r="4" fill="#2d030a"/><circle cx="275" cy="194" r="4" fill="#2d030a"/></g>
+<path d="M176 195Q202 172 229 198M304 195Q278 172 251 198" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round"/></g>
+<g class="maw"><path d="M196 236Q240 246 284 236Q286 284 240 285Q194 284 196 236Z" fill="#3a0610" stroke="#6b1a2a" stroke-width="3"/><path d="M212 276Q240 254 268 276Q256 283 240 283T212 276Z" fill="#c23a4c"/><path d="M203 239L213 268L224 242ZM277 239L267 268L256 242Z" fill="#fff"/></g>
+<g class="face tipsy"><path d="M180 193Q203 212 226 194M300 193Q277 212 254 194" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><path d="M206 240Q240 268 274 240" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path class="tongue" d="M246 256Q262 254 268 244Q278 251 271 260Q258 269 246 256Z" fill="#d1485a"/><path d="M212 245L219 268L228 253ZM268 245L261 268L252 253Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+<g class="face wired"><path d="M184 222Q203 232 222 221M258 221Q277 232 296 222" fill="none" stroke="#a58d9a" stroke-width="4" stroke-linecap="round"/><circle cx="203" cy="196" r="21" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="277" cy="196" r="21" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><g class="pupils"><circle cx="203" cy="196" r="5" fill="#b5172f"/><circle cx="203" cy="196" r="2" fill="#2d030a"/><circle cx="277" cy="196" r="5" fill="#b5172f"/><circle cx="277" cy="196" r="2" fill="#2d030a"/></g><rect x="204" y="234" width="72" height="24" rx="9" fill="#fff" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M204 246H276M218 234V258M232 234V258M248 234V258M262 234V258" fill="none" stroke="#6b1a2a" stroke-width="2"/><path d="M206 236L213 266L222 236ZM274 236L267 266L258 236Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+<g class="face stuffed"><g class="puff"><path d="M196 208C172 202 146 216 146 242S172 278 200 270L240 250L280 270C308 278 334 268 334 242S308 202 284 208L240 236Z" fill="#eaf1ee"/><path d="M184 209C162 208 146 220 146 242S168 276 194 272M296 209C318 208 334 220 334 242S312 276 286 272" fill="none" stroke="#9fb1b3" stroke-width="2" stroke-linecap="round"/><circle cx="174" cy="240" r="25" fill="url(#v-blush)"/><circle cx="306" cy="240" r="25" fill="url(#v-blush)"/></g><circle cx="203" cy="196" r="17" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="277" cy="196" r="17" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="208" cy="198" r="7" fill="#b5172f"/><circle cx="208" cy="198" r="3" fill="#2d030a"/><circle cx="272" cy="198" r="7" fill="#b5172f"/><circle cx="272" cy="198" r="3" fill="#2d030a"/><path d="M226 250Q233 243 240 249Q247 243 254 250" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/></g>
+<g class="face fizzy"><circle cx="203" cy="194" r="19" fill="#fff" stroke="#14191f" stroke-width="4"/><path class="spin" d="M204 194 205 195 204 197 201 197 199 196 199 193 200 190 203 188 207 190 210 193 209 198 205 202 200 202 195 199 193 192 196 186 203 183 210 185 215 191 214 200 209 206 199 207 191 203" fill="none" stroke="#b5172f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="277" cy="194" r="19" fill="#fff" stroke="#14191f" stroke-width="4"/><path class="spin" d="M278 194 279 195 278 197 275 197 273 196 273 193 274 190 277 188 281 190 284 193 283 198 279 202 274 202 269 199 267 192 270 186 277 183 284 185 289 191 288 200 283 206 273 207 265 203" fill="none" stroke="#b5172f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="240" cy="250" rx="13" ry="11" fill="#3a0610" stroke="#6b1a2a" stroke-width="3"/><path d="M229 243L233 253L238 240ZM251 243L247 253L242 240Z" fill="#fff"/><g class="bubbles"><g><circle cx="236" cy="248" r="7" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="234" cy="246" r="2.0" fill="#f0b3b3"/></g><g><circle cx="246" cy="248" r="10" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="243" cy="244" r="2.8" fill="#f0b3b3"/></g><g><circle cx="239" cy="248" r="5" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="238" cy="246" r="1.4" fill="#f0b3b3"/></g><g><circle cx="250" cy="248" r="8" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="248" cy="245" r="2.2" fill="#f0b3b3"/></g><g><circle cx="233" cy="248" r="9" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="230" cy="245" r="2.5" fill="#f0b3b3"/></g></g></g>
+<g class="face chipped"><path d="M184 184L217 196L184 208" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="277" cy="194" r="20" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="277" cy="194" r="6" fill="#b5172f"/><circle cx="277" cy="194" r="2.500" fill="#2d030a"/><path d="M204 238Q240 228 276 238Q280 266 240 266T204 238Z" fill="#3a0610" stroke="#6b1a2a" stroke-width="3"/><path d="M211 237L219 262L229 235Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/><path d="M251 235L254 244L259 240L263 246L269 237Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/><path class="tooth" d="M253 240L261 264L269 241L263 246L259 240L255 244Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+<g class="face bitter"><path d="M164 184C166 210 176 240 196 266C210 282 224 290 240 290S270 282 284 266C304 240 314 210 316 184Z" fill="url(#v-green)"/><path d="M184 183L217 196L184 209M296 183L263 196L296 209" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path class="blep" d="M229 246H257V262Q257 277 243 277T229 262Z" fill="#d1485a" stroke="#8e0f22" stroke-width="2"/><path d="M243 250V264" stroke="#8e0f22" stroke-width="2" stroke-linecap="round"/><path d="M204 250Q212 238 221 246T240 246T259 246T276 248" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M210 246L214 262L222 248Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+<g class="face doubtful"><path d="M180 195H227Q204 214 180 195Z" fill="#fff"/><path d="M203 195H219A8 8 0 0 1 203 195Z" fill="#b5172f"/><path d="M177 194H230" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><path d="M254 197Q277 174 301 194Q278 212 254 197Z" fill="#fff"/><g class="pupils"><circle cx="286" cy="194" r="8" fill="#b5172f"/><circle cx="286" cy="194" r="3.500" fill="#2d030a"/></g><path d="M251 198Q278 170 304 195" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><path d="M212 252Q240 252 270 240" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M250 249L257 266L265 243Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+<g class="face hungry"><circle cx="203" cy="198" r="21" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="203" cy="195" r="15" fill="#b5172f"/><circle cx="203" cy="195" r="10" fill="#2d030a"/><circle class="glint" cx="198" cy="188" r="5" fill="#fff"/><circle class="glint" cx="209" cy="202" r="2.500" fill="#fff"/><circle cx="277" cy="198" r="21" fill="#fff" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><circle cx="277" cy="195" r="15" fill="#b5172f"/><circle cx="277" cy="195" r="10" fill="#2d030a"/><circle class="glint" cx="272" cy="188" r="5" fill="#fff"/><circle class="glint" cx="283" cy="202" r="2.500" fill="#fff"/><g class="lip"><path d="M220 256Q240 238 260 256" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M225 251L229 263L235 247ZM255 251L251 263L245 247Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g></g>
+<g class="face moved"><g fill="#a9d3e6" stroke="#6fa3bb" stroke-width="1.500"><path class="tear" d="M190 202Q196 206 202 203V250Q196 258 190 250Z"/><path class="tear" d="M278 203Q284 206 290 202V250Q284 258 278 250Z"/></g><path d="M180 202Q203 176 226 202M254 202Q277 176 300 202" fill="none" stroke="#14191f" stroke-width="4" stroke-linecap="round"/><path d="M208 236Q240 244 272 236Q270 270 240 270T208 236Z" fill="#3a0610" stroke="#6b1a2a" stroke-width="3"/><path d="M220 263Q240 248 260 263Q250 269 240 269T220 263Z" fill="#c23a4c"/><path d="M214 238L221 257L230 240ZM266 238L259 257L250 240Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/></g>
+</g>
+</svg>"##
+
+priv const VAMPIRE_FRONT: str = r##"<svg viewBox="90 0 300 520" aria-hidden="true">
+<g class="holes" fill="#4d0712"><ellipse cx="219" cy="272" rx="5" ry="6"/><ellipse cx="261" cy="272" rx="5" ry="6"/></g>
+<g class="head bite"><path d="M196 236C214 224 266 224 284 236C280 250 262 252 240 252S200 250 196 236Z" fill="#dfe8e5"/><path d="M200 243Q240 256 280 243" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M211 247L219 274L228 250ZM269 247L261 274L252 250Z" fill="#fff" stroke="#9fb1b3" stroke-width="1.200" stroke-linejoin="round"/></g>
+<g class="hands" fill="none" stroke-linecap="round"><g class="hand"><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#8fa3a6" stroke-width="22"/><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#eef4f1" stroke-width="19"/><path d="M130 342L136 340M139 369L145 369M139 395L145 396M131 420L137 422" stroke="#8e0f22" stroke-width="11"/></g><g transform="matrix(-1 0 0 1 480 0)"><g class="hand"><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#8fa3a6" stroke-width="22"/><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#eef4f1" stroke-width="19"/><path d="M130 342L136 340M139 369L145 369M139 395L145 396M131 420L137 422" stroke="#8e0f22" stroke-width="11"/></g></g></g>
+</svg>"##
+
+/// Three lines: the face he makes afterwards (a class in VAMPIRE_BACK), what he says with it, and
+/// two short sentences about how these commits taste. The second one hints at the diagnosis.
+pub fn tasting(f: Facts, l: Lang) -> str {
+    let mixed = f.blood_type.ends_with("+")
+    let language = match f.blood_type.replace("+", "").replace("−", "") { "JS" => "JavaScript", "TS" => "TypeScript", "PY" => "Python", s => s.clone() }
+    let nose = if language == "O" { l.pick("No label on the bottle.", "병에 라벨이 없습니다.") }
+        else if mixed { l.pick("Notes of $language and something else.", "$language 향에 다른 맛이 섞였습니다.") }
+        else { l.pick("Pure $language.", "순수한 $language 맛입니다.") }
+    let (face, finish) = match cause(f) {
+        .Some(.Night) => ("wired", l.pick("Aged in the dark.", "어둠 속에서 숙성됐습니다.")),
+        .Some(.Streak) => ("stuffed", l.pick("It just keeps pouring.", "따라도 따라도 계속 나옵니다.")),
+        .Some(.Busy) => if is_machine(f) { ("chipped", l.pick("A metallic finish.", "끝에 쇠 맛이 납니다.")) } else { ("fizzy", l.pick("Still fizzing.", "아직 거품이 입니다.")) },
+        .Some(.Fixes) => ("bitter", l.pick("A bitter finish.", "끝맛이 씁니다.")),
+        .Some(.Merges) => ("doubtful", l.pick("Clearly a blend.", "여러 피를 섞은 블렌드입니다.")),
+        .Some(.Repeat) => ("doubtful", l.pick("It repeats on you.", "마신 맛이 자꾸 올라옵니다.")),
+        .Some(.OneWord) => ("hungry", l.pick("A very short finish.", "끝맛이 아주 짧습니다.")),
+        .Some(.Gap) => ("hungry", l.pick("Spent a long time in the cellar.", "저장고에 오래 있었습니다.")),
+        .Some(.Weekend) => ("tipsy", l.pick("A weekend vintage.", "주말에만 담근 빈티지입니다.")),
+        .Some(_) => ("hungry", l.pick("Barely a sip.", "한 모금도 안 됩니다.")),
+        .None => ("moved", l.pick("Smooth. Suspiciously healthy.", "부드럽습니다. 수상할 만큼 건강합니다.")),
+    }
+    let said = match face {
+        "wired" => l.pick("Whoa.", "잠이 확 깨네."),
+        "stuffed" => l.pick("So full.", "배불러."),
+        "fizzy" => l.pick("Burp.", "꺼억."),
+        "chipped" => l.pick("Ow.", "아야."),
+        "bitter" => l.pick("Ugh.", "으윽."),
+        "doubtful" => l.pick("Hmm.", "흠…"),
+        "hungry" => l.pick("That’s it?", "이게 다야?"),
+        "tipsy" => l.pick("Hic.", "딸꾹."),
+        _ => l.pick("Wow.", "와…"),
+    }
+    "$face\n$said\n$nose $finish"
+}

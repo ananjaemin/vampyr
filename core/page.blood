@@ -1,0 +1,290 @@
+/// Every page of the site, as complete HTML. A build writes the pages out as files; the report of
+/// anybody not among them is made in the visitor's browser and put into the page at `/report/`.
+namespace vampyr
+
+/// `origin` is like `https://example.com`. `base` is the folder the site is in, like `/vampyr`, or empty.
+pub struct Site { pub origin: str, pub base: str, pub lang: Lang }
+
+/// The address of `path` in the page's language. Korean pages are under `/ko`.
+priv fn Site.link(p: Site, path: str) -> str { p.link_in(path, p.lang) }
+
+priv fn Site.link_in(p: Site, path: str, l: Lang) -> str { "${esc(p.base)}${l.pick("", "/ko")}$path" }
+
+/// A file that is the same in both languages.
+priv fn Site.file(p: Site, path: str) -> str { "${esc(p.base)}$path" }
+
+/// GitHub Pages can't send headers, so this says what the page may load. The browser runs
+/// WebAssembly and asks GitHub itself.
+priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
+
+priv fn put_head(mut o: std.bytes.Bytes, p: Site, title: str, about: str, path: str, image: str, listed: bool) {
+    let (t, a) = (esc(title), esc(about))
+    o.push_str("<!doctype html>\n<html lang=\"${p.lang.pick("en", "ko")}\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#cfd8dc\">\n<title>$t</title>\n<meta name=\"description\" content=\"$a\">\n")
+    if !listed { o.push_str("<meta name=\"robots\" content=\"noindex\">\n") }
+    o.push_str("<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"vampyr\">\n<meta property=\"og:title\" content=\"$t\">\n<meta property=\"og:description\" content=\"$a\">\n<meta property=\"og:url\" content=\"${esc(p.origin)}${p.link(path)}\">\n")
+    o.push_str("<meta property=\"og:image\" content=\"${esc(p.origin)}${p.file(image)}\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"$t\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
+    o.push_str("<link rel=\"icon\" href=\"${p.file("/favicon.ico")}\" sizes=\"32x32\">\n<link rel=\"icon\" href=\"${p.file("/icon.svg")}\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"${p.file("/apple-touch-icon.png")}\">\n<link rel=\"manifest\" href=\"${p.file("/site.webmanifest")}\">\n<link rel=\"stylesheet\" href=\"${p.file("/vampyr.css")}\">\n<script src=\"${p.file("/vampyr.js")}\" type=\"module\"></script>\n</head>\n<body>\n<main>\n")
+}
+
+priv fn put_languages(mut o: std.bytes.Bytes, p: Site, path: str) {
+    let mark = " aria-current=\"true\""
+    o.push_str("<nav class=\"languages\" aria-label=\"${p.lang.pick("Language", "언어")}\"><a href=\"${p.link_in(path, .En)}\" lang=\"en\"${p.lang.pick(mark, "")}>English</a><a href=\"${p.link_in(path, .Ko)}\" lang=\"ko\"${p.lang.pick("", mark)}>한국어</a></nav>\n")
+}
+
+/// The tube up to its label. The label's content comes next.
+priv fn put_tube(mut o: std.bytes.Bytes, p: Site, path: str) {
+    o.push_str("<div class=\"hero\">\n")
+    put_languages(mut o, p, path)
+    o.push_str("<div class=\"stage\">\n")
+    o.push_str(TUBE)
+    o.push_str("\n<section class=\"label\" aria-labelledby=\"diagnosis\">\n<div class=\"label-head\"><a class=\"brand\" href=\"${p.link("/")}\">vampyr</a><span class=\"report-type\">${p.lang.pick("Blood test", "혈액 검사")}</span></div>\n")
+}
+
+priv fn put_title(mut o: std.bytes.Bytes, title: str) {
+    let lines = title.split("\n")
+    o.push_str("<h1 id=\"diagnosis\"${if lines.len() > 1 { " class=\"two-lines\"" } else { "" }}>")
+    for i in 0..lines.len() {
+        if i > 0 { o.push_str("<span class=\"fold\"> </span>") }
+        o.push_str(esc(lines[i]))
+    }
+    o.push_str("</h1>\n")
+}
+
+/// Commits drawn as cells, two across and nested, one pile per hour.
+priv fn put_cells(mut o: std.bytes.Bytes, count: u64, hour: u64) {
+    let height = ((count + 1) / 2).to_f64() * 5.6 + 4.0
+    o.push_str("<svg class=\"cells\" viewBox=\"0 ${dec(0.0 - height)} 12 ${dec(height)}\">")
+    let kind = if hour < 6 { "night" } else { "day" }
+    for i in 0..count {
+        let (x, y) = cell_at(i, hour)
+        o.push_str("<use href=\"#$kind\" x=\"${dec(x)}\" y=\"${dec(0.0 - y)}\"/>")
+    }
+    o.push_str("</svg>")
+}
+
+/// Where cell `i` of a pile sits: across from the left, and up from the bottom.
+pub fn cell_at(i: u64, hour: u64) -> (f64, f64) {
+    let lane = (i % 2).to_f64()
+    let wobble = (i.to_f64() * 12.9898 + hour.to_f64() * 78.233).sin() * 0.4
+    (3.55 + lane * 4.9 + wobble, 3.2 + (i / 2).to_f64() * 5.6 + lane * 2.8)
+}
+
+/// How many commits one cell stands for, so that the piles fit in the tube.
+pub fn per_cell(f: Facts) -> u64 {
+    let most: u64 = 0
+    for h in f.hours { most = std.num.max(most, h) }
+    std.num.max(1, std.num.max((f.n + 759) / 760, (most + 64) / 65))
+}
+
+/// Cells for `n` commits. An hour with any commit gets at least one.
+pub fn cells_for(n: u64, each: u64) -> u64 { if n == 0 { 0 } else { std.num.max(1, (n * 2 + each) / (each * 2)) } }
+
+priv fn put_hours(mut o: std.bytes.Bytes, l: Lang, f: Facts) {
+    let each = per_cell(f)
+    let cell = if each == 1 { l.pick("Each cell is one commit.", "세포 하나가 커밋 하나입니다.") }
+        else { l.pick("Each cell is about $each commits.", "세포 하나가 커밋 약 ${each}개입니다.") }
+    o.push_str("<figure class=\"hours\" aria-labelledby=\"hours-heading\" aria-describedby=\"hours-note\">\n<figcaption><h2 id=\"hours-heading\">${l.pick("When the blood flows", "피가 도는 시간")}</h2>\n<p id=\"hours-note\">$cell ${l.pick("Dark cells: midnight to 6 am.", "짙은 세포는 자정부터 새벽 6시까지입니다.")}</p></figcaption>\n")
+    o.push_str(CELLS)
+    o.push_str("<ol class=\"hour-list\" role=\"list\">\n")
+    for h in 0..24 {
+        let n = f.hours[h]
+        let time = "${if h < 10 { "0" } else { "" }}$h:00"
+        let said = "$time, ${l.pick(commits(n), "커밋 ${comma(n)}개")}"
+        o.push_str("<li class=\"hour${if h < 6 { " night" } else { "" }}\" title=\"$said\"><span class=\"sr-only\">$said</span><span class=\"hour-tick\" aria-hidden=\"true\">$h</span><span class=\"meter\" aria-hidden=\"true\">")
+        put_cells(mut o, cells_for(n, each), h)
+        o.push_str("</span></li>\n")
+    }
+    o.push_str("</ol>\n</figure>\n")
+}
+
+priv fn flag_name(f: Flag, l: Lang) -> str {
+    match f {
+        .Critical => l.pick("Critical", "위급"),
+        .High => l.pick("High", "높음"),
+        .Low => l.pick("Low", "낮음"),
+        .Normal => l.pick("Normal", "정상"),
+    }
+}
+
+/// The part of `s` before the first character that isn't a digit, `.` or `,`.
+priv fn number_end(s: str) -> u64 {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b < '0' || b > '9') && b != '.' && b != ',' { return i }
+    }
+    s.len()
+}
+
+priv fn put_result(mut o: std.bytes.Bytes, l: Lang, r: Result, kind: str) {
+    let off_scale = r.value > r.limit
+    let span = if off_scale { 84.0 } else { 100.0 }
+    let point = if off_scale { 100.0 } else if r.limit > 0.0 { r.value / r.limit * span } else { 0.0 }
+    let (start, width): (f64, f64) = if r.limit > 0.0 { (r.low / r.limit * span, (r.high - r.low) / r.limit * span) } else { (0.0, 0.0) }
+    let end = number_end(r.reading)
+    let amount = if kind.starts_with("critical") { "${r.reading[0..end]}<span class=\"unit\">${r.reading[end..r.reading.len()]}</span>" } else { r.reading.clone() }
+    o.push_str("<section class=\"result $kind\">\n<h3>${esc(r.label)}</h3>\n<p class=\"reading\"><span class=\"amount\">$amount</span> <span class=\"flag\">${flag_name(r.flag, l)}</span></p>\n<p class=\"note\">${esc(r.note)}</p>\n")
+    o.push_str("<figure class=\"scale${if off_scale { " off-scale" } else { "" }}\" style=\"--lower:${dec(start)}%;--span:${dec(width)}%;--point:${dec(point)}%\">\n<div class=\"scale-plot\" aria-hidden=\"true\"><div class=\"scale-track\"></div><div class=\"scale-zone\"></div><div class=\"scale-pin\"></div></div>\n")
+    o.push_str("<figcaption><span>${l.pick("Normal range", "정상 범위")} ${r.range}</span>${if off_scale { "<span class=\"beyond\">${l.pick("Off scale", "눈금 밖")}</span>" } else { "" }}</figcaption>\n</figure>\n</section>\n")
+}
+
+/// The form that starts a test.
+priv fn put_form(mut o: std.bytes.Bytes, p: Site, label: str, value: str) {
+    let l = p.lang
+    o.push_str("<form class=\"draw\" action=\"${p.link("/report/")}\" method=\"get\">\n<label for=\"u\">$label</label>\n<span class=\"field\"><span aria-hidden=\"true\">@</span><input id=\"u\" name=\"u\" value=\"${esc(value)}\" required maxlength=\"40\" autocapitalize=\"none\" autocomplete=\"off\" autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\"></span>\n")
+    o.push_str("<button type=\"submit\" data-busy=\"${l.pick("Drawing blood…", "피 뽑는 중…")}\">${l.pick("Draw blood", "피 뽑기")}</button>\n</form>\n")
+}
+
+priv fn done(move o: std.bytes.Bytes) -> str {
+    o.push_str("</main>\n</body>\n</html>\n")
+    o.into_str() ?? ""
+}
+
+/// Bytes that are safe in a query value; everything else is percent-encoded.
+priv fn query_value(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_word_byte(b) || b == '-' || b == '.' { out.push_byte(b) }
+        else { out.push("%"); std.text.push_hex_u64(mut out, b.to_u64(), 2) }
+    }
+    out
+}
+
+/// The report for one person. `filed` means that the site has it and its card as files.
+pub fn report_page(p: Site, r: Report, filed: bool) -> str {
+    let l = p.lang
+    let f = r.facts
+    let d = r.diagnosis
+    let path = if filed { "/${f.login}/" } else { "/report/?u=${f.login}" }
+    let name = d.title.replace("\n", " ")
+    let o = std.bytes.Bytes.with_capacity(96_000)
+    put_head(mut o, p, "$name · @${f.login}", "${d.lead} ${d.summary}", path, if filed { "${path}card.png" } else { "/card.png" }, false)
+    o.push_str("<article aria-labelledby=\"diagnosis\">\n")
+    put_tube(mut o, p, path)
+    let specimen = if f.cut { l.pick("${comma(f.n)} of ~${comma(f.total)} commits", "커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개") }
+        else { l.pick("${comma(f.n)} public ${if f.n == 1 { "commit" } else { "commits" }}", "공개 커밋 ${comma(f.n)}개") }
+    o.push_str("<dl class=\"specimen\"><div><dt>${l.pick("Patient", "환자")}</dt><dd>@${f.login}</dd></div><div><dt>${l.pick("Specimen", "검체")}</dt><dd>$specimen</dd></div><div><dt>${l.pick("Blood type", "혈액형")}</dt><dd>${esc(f.blood_type)}</dd></div></dl>\n<p class=\"diagnosis-label\">${l.pick("Diagnosis", "진단")}</p>\n")
+    put_title(mut o, d.title)
+    o.push_str("<p class=\"summary\"><strong>${esc(d.lead)}</strong> ${esc(d.summary)}</p>\n</section>\n")
+    put_hours(mut o, l, f)
+    o.push_str("</div>\n</div>\n<section class=\"bench\" aria-labelledby=\"results-heading\">\n<h2 id=\"results-heading\">${l.pick("Results", "결과")}</h2>\n<div class=\"abnormal\">\n<div>\n")
+    put_result(mut o, l, r.main, if d.healthy { "critical healthy" } else { "critical" })
+    o.push_str("</div>\n<div class=\"result-group high\">\n")
+    for x in r.odd { put_result(mut o, l, x, "high") }
+    o.push_str("</div>\n</div>\n<div class=\"after-results\">\n<div class=\"result-group normal\">\n")
+    for x in r.normal { put_result(mut o, l, x, "normal") }
+    o.push_str("</div>\n<section class=\"prescription\" aria-labelledby=\"rx-heading\">\n<h2 id=\"rx-heading\">${l.pick("Prescription", "처방")}</h2>\n<p>${esc(d.rx)}</p>\n</section>\n</div>\n<div class=\"next\">\n")
+    put_form(mut o, p, l.pick("Test someone else", "다른 사람도 검사하기"), "")
+    let post = l.pick("${f.login}’s GitHub blood test: $name. ${d.lead}", "${f.login}의 GitHub 피검사 결과: $name. ${d.lead}")
+    o.push_str("<div class=\"share\"><a class=\"save\"${if filed { " href=\"${p.file("${path}card.png")}\"" } else { "" }} download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a>\n<a class=\"post\" href=\"https://x.com/intent/post?text=${query_value(post)}&amp;url=${query_value("${p.origin}${p.link(path)}")}\" target=\"_blank\" rel=\"noopener\">${l.pick("Post to X", "X에 올리기")}</a></div>\n</div>\n</section>\n")
+    let (from, to) = (month_name(f.since, l), month_name(f.until, l))
+    let when = if from == to { from.clone() } else { l.pick("$from to $to", "$from부터 ${to}까지") }
+    let cut = if f.cut { l.pick(" Only ${comma(f.n)} of about ${comma(f.total)} commits were counted.", " 커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개만 셌습니다.") } else { "" }
+    o.push_str("<footer><p>${l.pick("Counts come from public GitHub commits on default branches, $when.$cut Normal ranges are made up. This is a joke, not medical advice.", "$when 기본 브랜치에 올라간 공개 GitHub 커밋을 셌습니다.$cut 정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n</article>\n")
+    done(move o)
+}
+
+priv fn written(l: Lang) -> str {
+    let blood = "<a href=\"https://github.com/anomalyco/blood\">Blood</a>"
+    l.pick("Written in $blood.", "${blood}로 만들었습니다.")
+}
+
+/// Cells on the front page. They stand for nobody in particular.
+priv const SAMPLE: [u64; 24] = [18, 17, 35, 13, 26, 5, 18, 1, 12, 45, 17, 25, 25, 38, 40, 52, 40, 29, 50, 37, 41, 10, 34, 39]
+
+pub fn sample_hours() -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in SAMPLE { out.push(n) }
+    out
+}
+
+/// The tube with a form on its label, and sample cells in it.
+priv fn put_plain(mut o: std.bytes.Bytes, p: Site, title: str, lead: str, value: str) {
+    put_tube(mut o, p, "/")
+    put_title(mut o, title)
+    o.push_str("<p class=\"summary\">${esc(lead)}</p>\n")
+    put_form(mut o, p, p.lang.pick("GitHub username", "GitHub 아이디"), value)
+    o.push_str("</section>\n<div class=\"hours\" aria-hidden=\"true\">\n")
+    o.push_str(CELLS)
+    o.push_str("<ol class=\"hour-list\">\n")
+    for h in 0..24 {
+        o.push_str("<li class=\"hour\"><span class=\"meter\">")
+        put_cells(mut o, SAMPLE[h], h)
+        o.push_str("</span></li>\n")
+    }
+    o.push_str("</ol>\n</div>\n</div>\n</div>\n")
+}
+
+/// Well-known people for the front page: contributors to Blood, and everybody else.
+@derive(std.Json)
+pub struct Patients { pub blood: Vec<Facts>, pub others: Vec<Facts> }
+
+priv fn put_vials(mut o: std.bytes.Bytes, p: Site, title: str, list: [Facts]) {
+    if list.is_empty() { return }
+    o.push_str("<section class=\"rack\">\n<h2>$title</h2>\n<ul role=\"list\">\n")
+    for f in list {
+        let d = diagnose(f, p.lang)
+        o.push_str("<li><a class=\"vial\" href=\"${p.link("/${f.login}/")}\"><span class=\"paper\"><span class=\"who\">@${esc(f.login)}</span> <strong>${esc(d.title.replace("\n", " "))}</strong> <span class=\"why\">${esc(d.lead)}</span></span></a></li>\n")
+    }
+    o.push_str("</ul>\n</section>\n")
+}
+
+pub fn home_page(p: Site, patients: Patients) -> str {
+    let l = p.lang
+    let o = std.bytes.Bytes.with_capacity(64_000)
+    put_head(mut o, p, l.pick("vampyr: a blood test for your GitHub", "vampyr: GitHub 피검사"),
+        l.pick("Enter a GitHub username. Get a diagnosis.", "GitHub 아이디를 넣으면 진단이 나옵니다."), "/", "/card.png", true)
+    put_plain(mut o, p, l.pick("Give blood", "피검사"),
+        l.pick("A diagnosis from your last year of public commits.", "지난 1년의 공개 커밋으로 진단해 드립니다."), "")
+    o.push_str("<div class=\"racks\">\n")
+    put_vials(mut o, p, l.pick("Blood contributors", "Blood 기여자"), patients.blood)
+    put_vials(mut o, p, l.pick("Also tested", "다른 환자들"), patients.others)
+    o.push_str("</div>\n<footer class=\"front\"><p>${l.pick("Reads public data only, and you don’t sign in. Normal ranges are made up. This is a joke, not medical advice.", "공개 데이터만 읽고 로그인하지 않습니다. 정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n")
+    done(move o)
+}
+
+/// The page at `/report/`. Its script tests whoever `?u=` names, and puts the report in its place.
+/// The people in `patients` have pages of their own to go to.
+pub fn waiting_page(p: Site, patients: Patients) -> str {
+    let l = p.lang
+    let known: Vec<str> = []
+    for list in [patients.blood.view_of(), patients.others.view_of()] { for f in list { known.push(f.login.clone()) } }
+    let o = std.bytes.Bytes.with_capacity(48_000)
+    put_head(mut o, p, l.pick("A GitHub blood test", "GitHub 피검사"), l.pick("Open it to see the diagnosis.", "열면 진단이 나옵니다."), "/report/", "/card.png", false)
+    o.push_str("<div class=\"den\">\n")
+    put_languages(mut o, p, "/report/")
+    o.push_str("<div class=\"vampire\" data-mood=\"wait\" data-face=\"tipsy\">\n$VAMPIRE_BACK\n<div class=\"prey\"><img alt=\"\"><img alt=\"\"></div>\n$VAMPIRE_FRONT\n</div>\n")
+    o.push_str("<h1>${l.pick("Finding a vein", "혈관 찾는 중")}</h1>\n<p id=\"status\" role=\"status\" data-known=\"${esc(std.text.join(known, " "))}\"")
+    let words = [
+        ("tasting", l.pick("Tasting @{who}", "@{who} 시음 중")),
+        ("ask", l.pick("Asking GitHub for a sample.", "GitHub에 검체를 달라고 하는 중입니다.")),
+        ("count", l.pick("{n} of {total} commits down.", "커밋 {total}개 중 {n}개를 마셨습니다.")),
+        ("resting", l.pick("Digesting", "소화 중")),
+        ("rest", l.pick("GitHub asked us to drink slower. Back in {s} s.", "GitHub이 천천히 마시라고 합니다. {s}초 뒤에 이어 마십니다.")),
+        ("broken", l.pick("A fang broke. Reload the page to try again.", "송곳니가 부러졌습니다. 페이지를 새로 고쳐 주세요.")),
+    ]
+    for (key, text) in words { o.push_str(" data-$key=\"$text\"") }
+    o.push_str("></p>\n<noscript><p>${l.pick("The test runs in your browser, so it needs JavaScript.", "검사가 브라우저 안에서 돌아가므로 JavaScript가 필요합니다.")}</p></noscript>\n</div>\n<footer class=\"front\"><p>${written(l)}</p></footer>\n")
+    done(move o)
+}
+
+@derive(Copy, Eq)
+pub enum Trouble { NoSuchPerson, NoCommits, Busy, NoSuchPage }
+
+/// A page for when there is no report. `login` goes back into the form.
+pub fn trouble_page(p: Site, why: Trouble, login: str) -> str {
+    let l = p.lang
+    let who = if is_login(login) { "@$login" } else { l.pick("that name", "그 이름") }
+    let (title, lead) = match why {
+        .NoSuchPerson => (l.pick("No match", "없는 환자"), l.pick("GitHub has no person called $who.", "GitHub에 ${who}라는 사람이 없습니다.")),
+        .NoCommits => (l.pick("No pulse", "맥박 없음"), l.pick("$who has no public commits from the past year. Private ones don’t show up here.", "$who의 지난 1년 공개 커밋이 없습니다. 비공개 커밋은 여기에 나오지 않습니다.")),
+        .NoSuchPage => (l.pick("Wrong\nroom", "잘못 온 방"), l.pick("There is no patient in here.", "여기에는 환자가 없습니다.")),
+        .Busy => (l.pick("Lab is full", "검사실 만원"), l.pick("GitHub didn’t answer in time. Try again in a few minutes.", "GitHub이 제때 답하지 않았습니다. 몇 분 뒤에 다시 시도해 주세요.")),
+    }
+    let o = std.bytes.Bytes.with_capacity(48_000)
+    put_head(mut o, p, "${title.replace("\n", " ")} · vampyr", lead, "/", "/card.png", false)
+    put_plain(mut o, p, title, lead, if is_login(login) { login } else { "" })
+    // The script sends `/name` on to that person's report.
+    o.push_str("<footer class=\"front\"${if why == .NoSuchPage { " data-lost" } else { "" }}><p>${written(l)}</p></footer>\n")
+    done(move o)
+}

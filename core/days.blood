@@ -1,0 +1,45 @@
+/// Calendar days, counted from 1970-01-01.
+namespace vampyr
+
+/// The day `2026-12-26` or `2026-12-26T23:11:05-08:00` names, in its own time zone.
+pub fn day_of(s: str) -> i64 fails { std.Malformed } {
+    if s.len() < 10 || !s.is_char_boundary(10) { fail std.Malformed { at: 0 } }
+    std.time.days_from_civil(std.time.parse_date(s[0..10])?)
+}
+
+/// The hour on the committer's own clock.
+pub fn hour_of(s: str) -> u64 {
+    if s.len() < 13 || !s.is_char_boundary(11) || !s.is_char_boundary(13) { return 0 }
+    let h = std.num.parse_u64(s[11..13]) ?? 0
+    if h > 23 { 0 } else { h }
+}
+
+/// Saturday or Sunday. Day 0 was a Thursday.
+pub fn is_weekend(day: i64) -> bool {
+    let d = ((day % 7) + 11) % 7 // 0 is Sunday
+    d == 0 || d == 6
+}
+
+/// A month or day number without its range type, so that it prints.
+priv fn plain(n: u8) -> u8 { n }
+
+pub fn iso(day: i64) -> str { std.time.format_date(std.time.civil_from_days(day)) }
+
+pub fn day_name(day: i64, l: Lang) -> str {
+    let d = std.time.civil_from_days(day)
+    if l == .En { "${std.time.month_long(d.month)} ${plain(d.day)}, ${d.year}" }
+    else { "${d.year}년 ${plain(d.month)}월 ${plain(d.day)}일" }
+}
+
+/// `Dec 2026` or `2026년 12월`.
+pub fn month_name(day: i64, l: Lang) -> str {
+    let d = std.time.civil_from_days(day)
+    if l == .En { "${std.time.month_short(d.month)} ${d.year}" } else { "${d.year}년 ${plain(d.month)}월" }
+}
+
+pub fn clock(hour: u64, l: Lang) -> str {
+    let h = if hour % 12 == 0 { 12 } else { hour % 12 }
+    if l == .En { return "$h ${if hour < 12 { "am" } else { "pm" }}" }
+    let part = if hour < 6 { "새벽" } else if hour < 12 { "오전" } else if hour < 18 { "오후" } else if hour > 20 { "밤" } else { "저녁" }
+    "$part ${h}시"
+}

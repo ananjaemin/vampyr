@@ -1,0 +1,120 @@
+/// The drawing of the tube: upright on narrow screens, on its side on wide ones.
+namespace vampyr
+
+priv const TUBE: str = r##"<svg class="tube" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="contact" x="-30%" y="-150%" width="160%" height="400%">
+<feGaussianBlur stdDeviation="8"/>
+</filter>
+<linearGradient id="glass-wall">
+<stop stop-color="#7c8d97"/>
+<stop offset=".015" stop-color="#b8c8ce"/>
+<stop offset=".04" stop-color="#e9f1f3"/>
+<stop offset=".077" stop-color="#dae5e9"/>
+<stop offset=".17" stop-color="#c5d3d8"/>
+<stop offset=".4" stop-color="#e1e9ea"/>
+<stop offset=".67" stop-color="#d8e2e6"/>
+<stop offset=".87" stop-color="#b8c9d0"/>
+<stop offset=".963" stop-color="#a3b4bc"/>
+<stop offset=".984" stop-color="#b3c0c6"/>
+<stop offset="1" stop-color="#8799a3"/>
+</linearGradient>
+<linearGradient id="glass-horizontal" href="#glass-wall" x1="0" y1="0" x2="0" y2="1"/>
+<linearGradient id="blood-wall">
+<stop stop-color="#410a17"/>
+<stop offset=".04" stop-color="#661322"/>
+<stop offset=".13" stop-color="#a23944"/>
+<stop offset=".26" stop-color="#8e0f22"/>
+<stop offset=".64" stop-color="#690e21"/>
+<stop offset="1" stop-color="#3f101c"/>
+</linearGradient>
+<linearGradient id="blood-horizontal" href="#blood-wall" x1="0" y1="0" x2="0" y2="1"/>
+<linearGradient id="cap-wall">
+<stop stop-color="#631024"/>
+<stop offset=".045" stop-color="#9b2032"/>
+<stop offset=".17" stop-color="#c34b57"/>
+<stop offset=".35" stop-color="#b5172f"/>
+<stop offset=".63" stop-color="#9a1429"/>
+<stop offset=".88" stop-color="#711223"/>
+<stop offset="1" stop-color="#480e1b"/>
+</linearGradient>
+<linearGradient id="cap-horizontal" href="#cap-wall" x1="0" y1="0" x2="0" y2="1"/>
+<linearGradient id="paper-wall">
+<stop stop-color="#c2c8c9"/>
+<stop offset=".045" stop-color="#e0e4e4"/>
+<stop offset=".16" stop-color="#fcfdfd"/>
+<stop offset=".36" stop-color="#fff"/>
+<stop offset=".75" stop-color="#fbfcfc"/>
+<stop offset=".925" stop-color="#ebeeee"/>
+<stop offset="1" stop-color="#b4bfc1"/>
+</linearGradient>
+<linearGradient id="paper-horizontal" href="#paper-wall" x1="0" y1="0" x2="0" y2="1"/>
+<pattern id="ribs-upright" width="13" height="140" patternUnits="userSpaceOnUse">
+<path d="M2 5v110" stroke="#481522" stroke-opacity=".52" stroke-width="3"/>
+<path d="M5 5v109" stroke="#f3a1a7" stroke-opacity=".32" stroke-width="1.5"/>
+</pattern>
+<pattern id="ribs-horizontal" width="190" height="13" patternUnits="userSpaceOnUse">
+<path d="M29 2h135" stroke="#481522" stroke-opacity=".53" stroke-width="3"/>
+<path d="M29 4h135" stroke="#f3a1a7" stroke-opacity=".33" stroke-width="1.5"/>
+</pattern>
+<path id="body-upright" d="M29 79H275V121Q294 137 294 164V852C294 918 243 940 152 940S10 918 10 852V164Q10 137 29 121Z"/>
+<path id="body-horizontal" d="M162 38H216Q230 22 254 22H1463Q1566 22 1566 200T1463 378H254Q230 378 216 362H162Z"/>
+<clipPath id="inside-upright"><path d="M36 106H268V128Q283 145 283 167V847C283 905 237 927 152 927S21 905 21 847V167q0-22 15-39Z"/></clipPath>
+<clipPath id="inside-horizontal"><path d="M178 51H220Q234 35 255 35H1459Q1553 35 1553 200t-94 165H255q-21 0-35-16h-42Z"/></clipPath>
+</defs>
+<svg class="upright" width="100%" height="100%" viewBox="0 0 304 958" preserveAspectRatio="none">
+<ellipse cx="156" cy="940" rx="104" ry="7" fill="#526773" opacity=".46" filter="url(#contact)"/>
+<use href="#body-upright" fill="url(#glass-wall)" stroke="#82939c" stroke-width="1"/>
+<g clip-path="url(#inside-upright)">
+<g class="surface"><g transform="translate(0 -132)">
+<path d="M17 923Q29 939 152 939T287 923V1072H17Z" fill="url(#blood-wall)"/>
+<path d="M17 923Q33 905 152 905T287 923Q274 941 152 941T17 923Z" fill="#65101e"/>
+<path d="M19 922Q40 939 152 939T285 922" fill="none" stroke="#d28a8a" stroke-opacity=".73" stroke-width="1.3"/>
+<path d="M27 923Q59 911 121 911" fill="none" stroke="#db9391" stroke-opacity=".47" stroke-width="1.7"/>
+</g></g>
+</g>
+<path d="M39 124Q22 143 22 164V840C22 887 44 911 81 923" fill="none" stroke="#f6fafb" stroke-opacity=".7" stroke-width="3"/>
+<path d="M276 145q9 15 9 29V851q0 37-24 55" fill="none" stroke="#eef5f6" stroke-opacity=".57" stroke-width="1.4"/>
+<path d="M30 540V839q0 34 17 51" fill="none" stroke="#fff" stroke-opacity=".43" stroke-width="5" stroke-linecap="round"/>
+<path d="M60 917Q139 951 241 916" fill="none" stroke="#f0f7f9" stroke-opacity=".76" stroke-width="2"/>
+<path d="M34 110Q151 128 270 110M30 122Q152 145 274 122" fill="none" stroke="#758690" stroke-opacity=".7"/>
+<path d="M6-35H298V102Q293 114 152 117T6 102Z" fill="url(#cap-wall)" stroke="#631021"/>
+<path d="M10-30H294V94Q234 107 152 107T10 94Z" fill="url(#ribs-upright)"/>
+<path d="M6 94Q83 107 152 107T298 94v9q-8 13-146 14T6 103Z" fill="url(#cap-wall)"/>
+<path d="M10 95Q78 106 152 106T294 95" fill="none" stroke="#d47f85" stroke-opacity=".63"/>
+<path d="M10 178Q150 198 294 178V500Q152 528 10 500Z" fill="#647680" opacity=".39" transform="translate(1 3)"/>
+<path d="M10 178Q152 198 294 178V500Q152 527 10 500Z" fill="url(#paper-wall)" stroke="#a7b2b6" stroke-width=".6"/>
+<path d="M12 179Q152 199 292 179M13 500Q152 526 291 500" stroke="#fff" stroke-opacity=".76" fill="none"/>
+</svg>
+<svg class="horizontal" width="100%" height="100%" viewBox="0 0 1488 402" preserveAspectRatio="none">
+<ellipse cx="802" cy="375" rx="732" ry="16" fill="#61717c" opacity=".42" filter="url(#contact)"/>
+<ellipse cx="827" cy="380" rx="665" ry="5" fill="#526673" opacity=".34" filter="url(#contact)"/>
+<use href="#body-horizontal" fill="url(#glass-horizontal)" stroke="#82939c" stroke-width="1"/>
+<g clip-path="url(#inside-horizontal)">
+<g class="surface">
+<path d="M185 295Q209 289 259 291H1484Q1546 291 1563 283V387H185Z" fill="url(#blood-horizontal)"/>
+<path d="M185 295Q202 285 259 284H1484Q1546 284 1563 280V283Q1546 291 1484 291H259Q209 289 185 295Z" fill="#641222"/>
+<path d="M208 292Q231 289 260 290H1485Q1532 291 1557 285" fill="none" stroke="#d68d91" stroke-opacity=".65" stroke-width="1.2"/>
+</g>
+</g>
+<path d="M205 50Q229 34 258 34H1440Q1501 34 1525 57" fill="none" stroke="#f3f8f9" stroke-width="3" stroke-opacity=".83"/>
+<path d="M1016 48H1418q57 0 77 17" fill="none" stroke="#fff" stroke-opacity=".46" stroke-linecap="round" stroke-width="5"/>
+<path d="M241 366H1462q39 0 62-24" fill="none" stroke="#e9f1f4" stroke-opacity=".71" stroke-width="2"/>
+<path d="M194 44Q218 201 194 356M206 43Q231 201 206 357" fill="none" stroke="#83959f" stroke-opacity=".7"/>
+<path d="M21 22Q29 12 42 12H167Q191 23 191 200T167 388H42Q30 388 21 378Z" fill="url(#cap-horizontal)" stroke="#681527"/>
+<path d="M29 16H168Q190 44 190 200T168 384H29Z" fill="url(#ribs-horizontal)"/>
+<path d="M21 22Q1 35 1 200T21 378Q42 367 42 200T21 22Z" fill="url(#cap-horizontal)" stroke="#681b2a"/>
+<path d="M18 38C7 84 7 308 17 355M31 52C38 130 38 275 31 346" fill="none" stroke="#e29299" stroke-opacity=".44" stroke-width="1.4"/>
+<path d="M166 12Q187 33 187 200T166 388l9-3q21-25 21-185T175 15Z" fill="url(#cap-horizontal)" stroke="#701727" stroke-width=".7"/>
+<path d="M258 38H1014Q1048 201 1014 369H258Q287 201 258 38Z" fill="#495e66" opacity=".29" transform="translate(3 3)"/>
+<path d="M254 35H1012Q1046 200 1012 365H254Q283 200 254 35Z" fill="url(#paper-horizontal)" stroke="#a2aeb3" stroke-width=".7"/>
+<path d="M258 36H1010M258 364H1010" fill="none" stroke="#fff" stroke-opacity=".85"/>
+</svg>
+</svg>"##
+
+/// One blood cell by day and one by night. The page places copies of them.
+priv const CELLS: str = r##"<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<radialGradient id="cell-day" cx=".5" cy=".5" r=".5"><stop stop-color="#e58a88"/><stop offset=".34" stop-color="#d4525a"/><stop offset=".6" stop-color="#b81d33"/><stop offset=".86" stop-color="#a51429"/><stop offset="1" stop-color="#7c0d1f"/></radialGradient>
+<radialGradient id="cell-night" cx=".5" cy=".5" r=".5"><stop stop-color="#94525b"/><stop offset=".34" stop-color="#702530"/><stop offset=".6" stop-color="#4d0712"/><stop offset="1" stop-color="#2d030a"/></radialGradient>
+<circle id="day" r="3.05" fill="url(#cell-day)"/><circle id="night" r="3.05" fill="url(#cell-night)"/>
+</defs></svg>"##

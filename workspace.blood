@@ -1,0 +1,4 @@
+Workspace {
+    members: ["core", "card", "cli", "wasm"]
+    toolchain: "0.0.23"
+}

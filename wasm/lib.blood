@@ -1,0 +1,136 @@
+/// The site's functions for a WebAssembly host: a visitor's browser, or Node when it builds the site.
+/// The host only moves bytes: it asks GitHub what this tells it to and hands the answers back. No
+/// function keeps any state.
+///
+/// Each writes text to `out` and returns `status << 32 | length`, where `status` is an HTTP status.
+/// When `length` is more than `out` holds, nothing useful was written: call again with more room.
+namespace vampyr_wasm
+
+priv fn give(status: u64, text: str, mut out: [u8]) -> u64 { give_bytes(status, text, mut out) }
+
+priv fn give_bytes(status: u64, data: [u8], mut out: [u8]) -> u64 {
+    if data.len() <= out.len() { for i in 0..data.len() { out[i] = data[i] } }
+    (status << 32) | data.len()
+}
+
+priv fn text_of(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
+
+priv fn site(origin: [u8], base: [u8], ko: u32) -> vampyr.Site {
+    vampyr.Site { origin: text_of(origin), base: text_of(base), lang: if ko == 1 { .Ko } else { .En } }
+}
+
+priv fn trouble_of(e: vampyr.Refusal) -> vampyr.Trouble {
+    match e { .NoSuchPerson => .NoSuchPerson, .BadAnswer { .. } => .Busy }
+}
+
+priv fn patients_of(b: [u8]) -> vampyr.Patients {
+    std.json.decode(text_of(b)) catch { std.json.Bad { .. } => vampyr.Patients { blood: [], others: [] } }
+}
+
+priv fn status_of(t: vampyr.Trouble) -> u64 { if t == .Busy { 503 } else { 404 } }
+
+/// 200 when `login` can be a GitHub username.
+@export("check_login")
+pub fn check_login(login: [u8]) -> u32 { if vampyr.is_login(text_of(login)) { 200 } else { 404 } }
+
+/// The first GraphQL request, for the year that ends on day `today` since 1970.
+@export("person_request")
+pub fn person_request(login: [u8], today: u32, mut out: [u8]) -> u64 {
+    give(200, vampyr.person_request(text_of(login), today.to_i64()), mut out)
+}
+
+priv fn give_requests(r: Result<Vec<str>, vampyr.Refusal>, mut out: [u8]) -> u64 {
+    match r {
+        .Ok(list) => give(200, "[${std.text.join(list, ",")}]", mut out),
+        .Err(e) => give(status_of(trouble_of(e)), "[]", mut out),
+    }
+}
+
+/// A JSON array of requests, given the person answer.
+@export("first_pages")
+pub fn first_pages(answers: [u8], mut out: [u8]) -> u64 { give_requests(try vampyr.first_pages(answers), mut out) }
+
+/// A JSON array of requests, given the person answer and every first page.
+@export("more_pages")
+pub fn more_pages(answers: [u8], mut out: [u8]) -> u64 { give_requests(try vampyr.more_pages(answers), mut out) }
+
+priv fn give_facts(r: Result<Option<str>, vampyr.Refusal>, mut out: [u8]) -> u64 {
+    match r {
+        .Ok(.Some(f)) => give(200, f, mut out),
+        .Ok(.None) => give(404, "", mut out),
+        .Err(e) => give(status_of(trouble_of(e)), "", mut out),
+    }
+}
+
+/// What a report needs, as JSON to keep. 404 with no text when there are no commits.
+@export("measure")
+pub fn measure(answers: [u8], mut out: [u8]) -> u64 {
+    give_facts(try vampyr.facts_json(answers), mut out)
+}
+
+/// A JSON array of paths under `https://api.github.com` to ask for in `step`, below [[vampyr.STEPS]].
+@export("search_paths")
+pub fn search_paths(login: [u8], today: u32, step: u32, answers: [u8], mut out: [u8]) -> u64 {
+    match (try vampyr.search_paths(text_of(login), today.to_i64(), step.to_u64(), answers)) {
+        .Ok(paths) => give(200, std.json.encode(paths), mut out),
+        .Err(e) => give(status_of(trouble_of(e)), "[]", mut out),
+    }
+}
+
+/// Like [[measure]], for the answers to all [[search_paths]].
+@export("measure_search")
+pub fn measure_search(login: [u8], today: u32, answers: [u8], mut out: [u8]) -> u64 {
+    give_facts(try vampyr.search_facts_json(text_of(login), today.to_i64(), answers), mut out)
+}
+
+/// `filed` is 1 when the site has this report as a file.
+@export("report_page")
+pub fn report_page(facts: [u8], filed: u32, origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+    let s = site(origin, base, ko)
+    match (try vampyr.read_facts(text_of(facts))) {
+        .Ok(f) => give(200, vampyr.report_page(s, vampyr.examine(f, s.lang), filed == 1), mut out),
+        .Err(_) => give(503, "", mut out),
+    }
+}
+
+/// What the vampire says about the taste.
+@export("tasting")
+pub fn tasting(facts: [u8], ko: u32, mut out: [u8]) -> u64 {
+    match (try vampyr.read_facts(text_of(facts))) {
+        .Ok(f) => give(200, vampyr.tasting(f, if ko == 1 { .Ko } else { .En }), mut out),
+        .Err(_) => give(503, "", mut out),
+    }
+}
+
+/// `patients` is a [[vampyr.Patients]] as JSON. Without it the page has no examples.
+@export("home_page")
+pub fn home_page(patients: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+    give(200, vampyr.home_page(site(origin, base, ko), patients_of(patients)), mut out)
+}
+
+@export("waiting_page")
+pub fn waiting_page(patients: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+    give(200, vampyr.waiting_page(site(origin, base, ko), patients_of(patients)), mut out)
+}
+
+/// `why`: 0 for no such person, 1 for no commits, 2 for no such page, anything else for a busy lab.
+@export("trouble_page")
+pub fn trouble_page(why: u32, login: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+    let t = match why { 0 => vampyr.Trouble.NoSuchPerson, 1 => vampyr.Trouble.NoCommits, 2 => vampyr.Trouble.NoSuchPage, _ => vampyr.Trouble.Busy }
+    give(status_of(t), vampyr.trouble_page(site(origin, base, ko), t, text_of(login)), mut out)
+}
+
+/// The report's picture as PNG. `address` is the site's, without `https://`.
+@export("card_png")
+pub fn card_png(facts: [u8], address: [u8], mut out: [u8]) -> u64 {
+    let .Ok(f) = (try vampyr.read_facts(text_of(facts))) else { return give(503, "", mut out) }
+    match (try vampyr_card.card_png(vampyr.examine(f, .En), text_of(address))) {
+        .Ok(png) => give_bytes(200, png, mut out),
+        .Err(_) => give(500, "", mut out),
+    }
+}
+
+@export("front_card_png")
+pub fn front_card_png(address: [u8], mut out: [u8]) -> u64 {
+    match (try vampyr_card.front_card_png(text_of(address))) { .Ok(png) => give_bytes(200, png, mut out), .Err(_) => give(500, "", mut out) }
+}

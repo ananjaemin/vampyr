@@ -1,0 +1,233 @@
+/// Tests the people on the front page, with a token. This reaches every commit of the busiest
+/// people, which the public search in `search.blood` can't. Nothing here touches the network: the
+/// caller posts each request to `https://api.github.com/graphql` and hands the answers back.
+///
+/// 1. [[vampyr.person_request]] asks who this is and where they commit.
+/// 2. [[vampyr.first_pages]] asks for the newest 100 commits in each of those repositories.
+/// 3. [[vampyr.more_pages]] asks for all remaining pages at once.
+/// 4. [[vampyr.read_sample]] turns all the answers into a [[vampyr.Sample]].
+///
+/// Commit search by `author:` also returns commits that only claim to be by someone. This asks
+/// for repositories GitHub credits to the account, then for commits linked to its id.
+namespace vampyr
+
+pub const MAX_REPOS: u64 = 14
+/// How many requests [[vampyr.more_pages]] makes at most.
+pub const MAX_REQUESTS: u64 = 40
+/// Only people with more pages than requests get several pages per request, since GitHub gives up
+/// on a request that takes 10 seconds.
+pub const MAX_BATCH: u64 = 3
+priv const PAGE: u64 = 100
+
+priv const PERSON: str = "query($$u:String!,$$from:DateTime!,$$to:DateTime!){user(login:$$u){id login contributionsCollection(from:$$from,to:$$to){startedAt endedAt commitContributionsByRepository(maxRepositories:100){contributions{totalCount} repository{nameWithOwner isPrivate primaryLanguage{name}}}}}}"
+priv const PAGES: str = "query($$i:ID!,$$from:GitTimestamp!,$$to:GitTimestamp!)"
+priv const NODES: str = "{totalCount pageInfo{endCursor} nodes{oid messageHeadline author{date} parents{totalCount}}}"
+
+pub struct Commit { pub id: str, pub day: i64, pub hour: u64, pub message: str, pub repo: u64, pub merge: bool }
+
+pub struct Repo { pub name: str, pub language: Option<str> }
+
+/// One person's public commits over the year from `since` to `until`.
+pub struct Sample {
+    pub login: str
+    pub since: i64
+    pub until: i64
+    pub repos: Vec<Repo>
+    pub commits: Vec<Commit>
+    /// How many commits GitHub says there are.
+    pub total: u64
+    /// There were too many commits to ask for all of them.
+    pub cut: bool
+}
+
+/// GitHub calls Blood's own repository C: it doesn't know Blood yet.
+priv fn known_language(repo: str, language: Option<str>) -> Option<str> {
+    if repo == "anomalyco/blood" { .Some("Blood") } else { language.clone() }
+}
+
+pub enum Refusal {
+    /// No such person. Organizations count as missing too.
+    NoSuchPerson,
+    /// GitHub sent an error or something unexpected.
+    BadAnswer { why: str },
+}
+
+@derive(std.Json) priv struct Count { @std.Json(rename: "totalCount") n: u64 }
+@derive(std.Json) priv struct Language { name: str }
+@derive(std.Json) priv struct RepoDoc {
+    @std.Json(rename: "nameWithOwner") name: str
+    @std.Json(rename: "isPrivate") hidden: bool
+    @std.Json(rename: "primaryLanguage") language: Option<Language>
+}
+@derive(std.Json) priv struct Credit { contributions: Count, repository: RepoDoc }
+@derive(std.Json) priv struct Credits {
+    @std.Json(rename: "startedAt") from: str
+    @std.Json(rename: "endedAt") to: str
+    @std.Json(rename: "commitContributionsByRepository") list: Vec<Credit>
+}
+@derive(std.Json) priv struct UserDoc { id: str, login: str, @std.Json(rename: "contributionsCollection") credits: Credits }
+@derive(std.Json) priv struct PersonData { user: Option<UserDoc> }
+@derive(std.Json) priv struct PersonDoc { data: Option<PersonData> }
+
+@derive(std.Json) priv struct Author { date: str }
+@derive(std.Json) priv struct Node {
+    oid: str
+    @std.Json(rename: "messageHeadline") message: str
+    author: Option<Author>
+    parents: Count
+}
+@derive(std.Json) priv struct PageInfo { @std.Json(rename: "endCursor") end: Option<str> }
+@derive(std.Json) priv struct History { @std.Json(rename: "totalCount") total: u64, @std.Json(rename: "pageInfo") page: PageInfo, nodes: Vec<Node> }
+@derive(std.Json) priv struct Target { history: Option<History> }
+@derive(std.Json) priv struct Branch { target: Option<Target> }
+@derive(std.Json) priv struct PageRepo { @std.Json(rename: "nameWithOwner") name: str, @std.Json(rename: "defaultBranchRef") branch: Option<Branch> }
+@derive(std.Json) priv struct PageDoc { data: Option<Map<str, Option<PageRepo>>> }
+
+@derive(std.Json) priv struct PersonVars { u: str, from: str, to: str }
+@derive(std.Json) priv struct PageVars { i: str, from: str, to: str }
+@derive(std.Json) priv struct Request<V: std.Json> { query: str, variables: V }
+
+priv fn midnight(day: i64) -> str { "${iso(day)}T00:00:00Z" }
+
+/// The first request. The year ends at the end of `today`.
+pub fn person_request(login: str, today: i64) -> str {
+    std.json.encode(Request { query: PERSON, variables: PersonVars { u: login.clone(), from: midnight(today - 364), to: midnight(today + 1) } })
+}
+
+/// A page of `repo`, starting after cursor `after` if it isn't empty.
+priv struct Ask { repo: str, after: str = "" }
+
+/// One request for all of `asks`.
+priv fn page_request(user: UserDoc, asks: [Ask]) -> str {
+    let q = "$PAGES{"
+    for i in 0..asks.len() {
+        let (repo, after): (view str, view str) = (asks[i].repo, asks[i].after)
+        let slash = repo.find("/") ?? 0
+        let owner = std.json.encode(repo[0..slash].clone())
+        let name = std.json.encode(repo[slash + 1..repo.len()].clone())
+        let start = if after.is_empty() { "" } else { ",after:${std.json.encode(after.clone())}" }
+        q.push("p$i:repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{target{... on Commit{history(first:$PAGE,since:$$from,until:$$to,author:{id:$$i}$start)$NODES}}}} ")
+    }
+    q.push("}")
+    std.json.encode(Request { query: q, variables: PageVars { i: user.id.clone(), from: user.credits.from.clone(), to: user.credits.to.clone() } })
+}
+
+priv fn read_user(mut docs: std.json.Cursor) -> UserDoc fails { Refusal } {
+    let .Some(doc) = docs.next_doc() catch { e => fail .BadAnswer { why: "$e" } } else { fail .BadAnswer { why: "empty" } }
+    let person: PersonDoc = doc.decode() catch { e => fail .BadAnswer { why: "$e" } }
+    let .Some(data) = person.data else { fail .BadAnswer { why: "no data" } }
+    let .Some(user) = data.user else { fail .NoSuchPerson }
+    user
+}
+
+/// One page of one repository's history. An empty repository has no commits.
+priv struct Page { repo: str, total: u64 = 0, end: str = "", nodes: Vec<Node> = [] }
+
+priv fn page_of(move repo: PageRepo) -> Page {
+    let name = repo.name.clone()
+    let .Some(branch) = move repo.branch else { return Page { repo: name } }
+    let .Some(target) = move branch.target else { return Page { repo: name } }
+    let .Some(h) = move target.history else { return Page { repo: name } }
+    let end = h.page.end ?? ""
+    Page { repo: name, total: h.total, end: end.clone(), nodes: move h.nodes }
+}
+
+priv fn read_pages(mut docs: std.json.Cursor) -> Vec<Page> fails { Refusal } {
+    let out: Vec<Page> = []
+    while true {
+        let .Some(doc) = docs.next_doc() catch { e => fail .BadAnswer { why: "$e" } } else { break }
+        let page: PageDoc = doc.decode() catch { e => fail .BadAnswer { why: "$e" } }
+        let .Some(data) = move page.data else { fail .BadAnswer { why: "no data" } }
+        for (_, repo) in move data.into_entries() {
+            if move repo is .Some(found) { out.push(page_of(move found)) }
+        }
+    }
+    out
+}
+
+/// Public repositories, the ones with the most commits first.
+priv fn busiest(user: UserDoc) -> Vec<Credit> {
+    let list = user.credits.list.filter { c => !c.repository.hidden }
+    list.sort_by { a, b => b.contributions.n.cmp(a.contributions.n) }
+    list.truncate(MAX_REPOS)
+    list
+}
+
+/// `answers` is the person answer.
+pub fn first_pages(answers: [u8]) -> Vec<str> fails { Refusal } {
+    let docs = std.json.Cursor.new(answers)
+    let user = read_user(mut docs)?
+    let names = busiest(user).map { c => Ask { repo: c.repository.name.clone() } }
+    let out: Vec<str> = []
+    // GitHub gives up on a request that takes 10 seconds, so the biggest repositories go alone.
+    let at: u64 = 0
+    while at < names.len() {
+        let end = std.num.min(if at < 2 { at + 1 } else { at + 4 }, names.len())
+        out.push(page_request(user, names.view_of()[at..end]))
+        at = end
+    }
+    out
+}
+
+/// `answers` is the person answer, then the first page of every repository.
+pub fn more_pages(answers: [u8]) -> Vec<str> fails { Refusal } {
+    let docs = std.json.Cursor.new(answers)
+    let user = read_user(mut docs)?
+    let pages = read_pages(mut docs)?
+    let asks: Vec<Ask> = []
+    for page in pages {
+        // A cursor is "<commit> <index>", so later pages don't have to wait for earlier ones.
+        let head = page.end[0..page.end.find(" ") ?? 0].clone()
+        if head.is_empty() { continue }
+        let at = PAGE
+        while at < page.total && asks.len() < MAX_REQUESTS * MAX_BATCH {
+            asks.push(Ask { repo: page.repo.clone(), after: "$head ${at - 1}" })
+            at += PAGE
+        }
+    }
+    let each = std.num.max((asks.len() + MAX_REQUESTS - 1) / MAX_REQUESTS, 1)
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from < asks.len() {
+        let to = std.num.min(from + each, asks.len())
+        out.push(page_request(user, asks.view_of()[from..to]))
+        from = to
+    }
+    out
+}
+
+/// `answers` is every answer: the person, then all pages in any order.
+pub fn read_sample(answers: [u8]) -> Sample fails { Refusal } {
+    let docs = std.json.Cursor.new(answers)
+    let user = read_user(mut docs)?
+    let pages = read_pages(mut docs)?
+    let since = day_of(user.credits.from) catch { _ => fail .BadAnswer { why: "date" } }
+    let until = day_of(user.credits.to) catch { _ => fail .BadAnswer { why: "date" } }
+    let out = Sample { login: user.login.clone(), since, until, repos: [], commits: [], total: 0, cut: false }
+    let seen: Set<str> = Set.new()
+    for credit in busiest(user) {
+        let index = out.repos.len()
+        let total: u64 = 0
+        let got: u64 = 0
+        for page in pages {
+            if page.repo != credit.repository.name { continue }
+            total = page.total
+            got += page.nodes.len()
+            for node in page.nodes {
+                let .Some(author) = node.author else { continue }
+                let day = day_of(author.date) catch { _ => continue }
+                // The same commit can be in a repository and its fork.
+                if day < since || day > until || !seen.insert(node.oid.clone()) { continue }
+                out.commits.push(Commit {
+                    id: node.oid.clone(), day, hour: hour_of(author.date), message: node.message.trim(),
+                    repo: index, merge: node.parents.n > 1,
+                })
+            }
+        }
+        out.total += total
+        if got < total { out.cut = true }
+        let language: Option<str> = if credit.repository.language is .Some(l) { .Some(l.name.clone()) } else { .None }
+        out.repos.push(Repo { name: credit.repository.name.clone(), language: known_language(credit.repository.name, language) })
+    }
+    out
+}

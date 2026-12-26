@@ -1,0 +1,16 @@
+/// `vampyr_cli DIR` draws the site's icons into DIR.
+namespace vampyr_cli
+
+pub fn main() -> u8 fails { std.sys.IoError, vampyr_card.Undrawable } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() { std.sys.Stdio.eprintln("usage: vampyr_cli DIR"); return 2 }
+        let dir = args[0].clone()
+        std.sys.Fs.write("$dir/icon.svg", std.bytes.of_str(vampyr_card.tab_icon_svg()))?
+        std.sys.Fs.write("$dir/favicon.ico", vampyr_card.favicon_ico()?)?
+        std.sys.Fs.write("$dir/apple-touch-icon.png", vampyr_card.icon_png(180, .Tile)?)?
+        std.sys.Fs.write("$dir/icon-192.png", vampyr_card.icon_png(192, .Tile)?)?
+        std.sys.Fs.write("$dir/icon-512.png", vampyr_card.icon_png(512, .Tile)?)?
+        0
+    }
+}

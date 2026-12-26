@@ -1,0 +1,144 @@
+/// Tests somebody without signing in, with GitHub's public search. A visitor's browser asks for
+/// everything here itself: GitHub allows each address 10 searches a minute.
+///
+/// The caller gets the paths of each step in order, asks for them all, and hands every answer so
+/// far back, in the order of the paths:
+///
+/// 0. their organizations, and their merged pull requests
+/// 1. the newest 100 commits
+/// 2. the other pages
+/// 3. the languages of the repositories
+///
+/// Search also finds commits in copies of a repository that strangers made. So this looks only in
+/// the person's own repositories, their organizations' and those that merged their pull requests.
+namespace vampyr
+
+pub const STEPS: u64 = 4
+/// With one search for pull requests and one for languages this makes 10.
+pub const MAX_PAGES: u64 = 8
+/// GitHub refuses searches that name too many places.
+priv const MAX_PLACES: u64 = 20
+
+@derive(std.Json) priv struct Org { login: str }
+@derive(std.Json) priv struct Stamp { date: str }
+@derive(std.Json) priv struct Written { author: Stamp, message: str }
+@derive(std.Json) priv struct Parent { sha: str }
+@derive(std.Json) priv struct Place { full_name: str }
+/// A pull request, a commit or a repository.
+@derive(std.Json) priv struct Hit {
+    repository_url: Option<str>
+    sha: Option<str>
+    commit: Option<Written>
+    author: Option<Org>
+    parents: Option<Vec<Parent>>
+    repository: Option<Place>
+    full_name: Option<str>
+    language: Option<str>
+}
+@derive(std.Json) priv struct Hits { total_count: u64, items: Vec<Hit> }
+
+priv struct Found { orgs: Vec<Org>, prs: Vec<Hit>, total: u64, commits: Vec<Hit>, repos: Vec<Hit> }
+
+priv fn read_found(answers: [u8]) -> Found fails { Refusal } {
+    let docs = std.json.Cursor.new(answers)
+    let .Some(first) = docs.next_doc() catch { e => fail .BadAnswer { why: "$e" } } else { fail .BadAnswer { why: "empty" } }
+    let orgs: Vec<Org> = first.decode() catch { e => fail .BadAnswer { why: "$e" } }
+    let out = Found { orgs, prs: [], total: 0, commits: [], repos: [] }
+    while true {
+        let .Some(doc) = docs.next_doc() catch { e => fail .BadAnswer { why: "$e" } } else { break }
+        let page: Hits = doc.decode() catch { e => fail .BadAnswer { why: "$e" } }
+        for hit in move page.items {
+            if hit.commit.is_some() { out.total = page.total_count; out.commits.push(hit) }
+            else if hit.full_name.is_some() { out.repos.push(hit) }
+            else { out.prs.push(hit) }
+        }
+    }
+    out
+}
+
+/// Names with the most mentions first.
+priv fn by_count(names: [str]) -> Vec<str> {
+    let tally: Map<str, u64> = Map.new()
+    for name in names { bump(mut tally, name) }
+    top(tally, names.len()).map { t => t.text.clone() }
+}
+
+/// `owner/name` at the end of an API address.
+priv fn place_of(url: str) -> str {
+    let parts = url.split("/")
+    if parts.len() < 2 { return "" }
+    "${parts[parts.len() - 2]}/${parts[parts.len() - 1]}"
+}
+
+priv fn commits_path(login: str, today: i64, f: Found, page: u64) -> str {
+    let q = "author:$login author-date:${iso(today - 364)}..${iso(today)} user:$login"
+    let own: Set<str> = Set.new()
+    own.insert(login.lower())
+    for i in 0..std.num.min(f.orgs.len(), MAX_PLACES) {
+        q.push(" org:${f.orgs[i].login}")
+        own.insert(f.orgs[i].login.lower())
+    }
+    let elsewhere: Vec<str> = []
+    for pr in f.prs {
+        let place = place_of(pr.repository_url ?? "")
+        let owner = place[0..place.find("/") ?? 0].lower()
+        if !owner.is_empty() && !own.contains(owner) { elsewhere.push(place) }
+    }
+    let places = by_count(elsewhere)
+    for i in 0..std.num.min(places.len(), MAX_PLACES) { q.push(" repo:${places[i]}") }
+    "/search/commits?q=${query_value(q)}&sort=author-date&order=desc&per_page=100&page=$page"
+}
+
+/// The paths to ask for in `step`, given all answers so far.
+pub fn search_paths(login: str, today: i64, step: u64, answers: [u8]) -> Vec<str> fails { Refusal } {
+    if step == 0 {
+        let q = "is:pr is:merged author:$login merged:>=${iso(today - 364)}"
+        return ["/users/$login/orgs?per_page=100", "/search/issues?q=${query_value(q)}&per_page=100"]
+    }
+    let f = read_found(answers)?
+    let out: Vec<str> = []
+    if step == 1 { out.push(commits_path(login, today, f, 1)) }
+    if step == 2 {
+        for page in 2..std.num.min((f.total + 99) / 100, MAX_PAGES) + 1 { out.push(commits_path(login, today, f, page)) }
+    }
+    if step == 3 && !f.commits.is_empty() {
+        let q = "fork:true"
+        let names = by_count(f.commits.map { c => if c.repository is .Some(r) { r.full_name.clone() } else { "" } })
+        for i in 0..std.num.min(names.len(), MAX_PLACES) { q.push(" repo:${names[i]}") }
+        out.push("/search/repositories?q=${query_value(q)}&per_page=100")
+    }
+    out
+}
+
+/// The first line, as GitHub shows it in lists.
+priv fn headline(message: str) -> str { message[0..message.find("\n") ?? message.len()].trim() }
+
+/// Every answer to a sample. When there were too many commits it starts at the oldest one found.
+pub fn read_search(login: str, today: i64, answers: [u8]) -> Sample fails { Refusal } {
+    let f = read_found(answers)?
+    let out = Sample { login: login.clone(), since: today - 364, until: today, repos: [], commits: [], total: f.total, cut: f.total > MAX_PAGES * 100 }
+    let places: Map<str, u64> = Map.new()
+    let seen: Set<str> = Set.new()
+    let oldest = today
+    for hit in f.commits {
+        let (.Some(c), .Some(sha), .Some(place)) = (hit.commit, hit.sha, hit.repository) else { continue }
+        let day = day_of(c.author.date) catch { _ => continue }
+        // The committer's day can be one off from the UTC days GitHub searched.
+        if day < today - 365 || day > today + 1 || !seen.insert(sha.clone()) { continue }
+        if hit.author is .Some(who) && who.login.lower() == login.lower() { out.login = who.login.clone() }
+        oldest = std.num.min(oldest, day)
+        let repo = places.lookup(place.full_name) ?? out.repos.len()
+        if repo == out.repos.len() {
+            places.insert(place.full_name.clone(), repo)
+            let language: Option<str> = .None
+            for r in f.repos {
+                if (r.full_name ?? "") == place.full_name { language = r.language.clone() }
+            }
+            out.repos.push(Repo { name: place.full_name.clone(), language: known_language(place.full_name, language) })
+        }
+        let parents = if hit.parents is .Some(p) { p.len() } else { 1 }
+        out.commits.push(Commit { id: sha.clone(), day, hour: hour_of(c.author.date), message: headline(c.message), repo, merge: parents > 1 })
+    }
+    if out.cut { out.since = oldest }
+    out
+}

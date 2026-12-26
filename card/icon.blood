@@ -1,0 +1,51 @@
+/// The site's icon: a drop of blood with fangs.
+namespace vampyr_card
+
+/// On a grid of 32.
+priv const DROP: str = "M16 .6C13.200 6.200 4.500 12.600 4.500 19.900A11.500 11.500 0 0 0 27.500 19.900C27.500 12.600 18.800 6.200 16 .6Z"
+priv const FANGS: str = "M7 15.500Q16 18.700 25 15.500C25 20 23.600 24.200 21.200 27.400C19.500 24.900 18.500 22.300 18.200 19.600Q16 19.900 13.800 19.600C13.500 22.300 12.500 24.900 10.800 27.400C8.400 24.200 7 20 7 15.500Z"
+
+/// For browser tabs. Dark tabs get a brighter red.
+pub fn tab_icon_svg() -> str {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><style>.d{fill:#a51429}@media (prefers-color-scheme:dark){.d{fill:#d9233f}}</style><path class=\"d\" d=\"$DROP\"/><path d=\"$FANGS\" fill=\"#fff\"/></svg>\n"
+}
+
+@derive(Copy, Eq)
+pub enum IconStyle {
+    /// A red drop on nothing.
+    Tab,
+    /// A white drop on red to the edges, for phones that cut the corners off themselves.
+    Tile,
+}
+
+pub fn icon_png(size: u64, style: IconStyle) -> Vec<u8> fails { Undrawable } {
+    let art = match style {
+        .Tab => "<path d=\"$DROP\" fill=\"#b3172e\"/><path d=\"$FANGS\" fill=\"#fff\"/>",
+        // The drop is within the middle 80%, which is all that Android promises to show.
+        .Tile => "<rect width=\"32\" height=\"32\" fill=\"#8e0f22\"/><g transform=\"translate(5.6 5.2) scale(.65)\"><path d=\"$DROP\" fill=\"#fff\"/><path d=\"$FANGS\" fill=\"#8e0f22\"/></g>",
+    }
+    png_of("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" height=\"$size\" viewBox=\"0 0 32 32\">$art</svg>", size, size)?
+}
+
+priv fn put_le(mut o: Vec<u8>, n: u64, bytes: u64) {
+    let rest = n
+    for _ in 0..bytes { o.push((rest % 256).to_u8()); rest /= 256 }
+}
+
+/// `favicon.ico` with 16, 32 and 48 pixel pictures, for browsers and tools that want nothing else.
+pub fn favicon_ico() -> Vec<u8> fails { Undrawable } {
+    let sizes: [u64; 3] = [16, 32, 48]
+    let pictures: Vec<Vec<u8>> = []
+    for size in sizes { pictures.push(icon_png(size, .Tab)?) }
+    let o: Vec<u8> = []
+    put_le(mut o, 0, 2); put_le(mut o, 1, 2); put_le(mut o, sizes.len(), 2)
+    let at = 6 + 16 * sizes.len()
+    for i in 0..sizes.len() {
+        put_le(mut o, sizes[i], 1); put_le(mut o, sizes[i], 1); put_le(mut o, 0, 2)
+        put_le(mut o, 1, 2); put_le(mut o, 32, 2)
+        put_le(mut o, pictures[i].len(), 4); put_le(mut o, at, 4)
+        at += pictures[i].len()
+    }
+    for picture in pictures { for b in picture { o.push(b) } }
+    o
+}

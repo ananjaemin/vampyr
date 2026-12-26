@@ -34,12 +34,12 @@ priv const OPEN_EYES: str = r##"<g class="open"><path d="M180 194Q202 176 226 19
 priv const MAW: str = r##"<g class="maw"><path d="M196 236Q240 246 284 236Q286 284 240 285Q194 284 196 236Z" fill="#3a0610" stroke="#6b1a2a" stroke-width="3"/><path d="M212 276Q240 254 268 276Q256 283 240 283T212 276Z" fill="#c23a4c"/><path d="M203 239L213 268L224 242ZM277 239L267 268L256 242Z" fill="#fff"/></g>
 "##
 /// A tooth that flies off, and bubbles that come up.
-priv const TOOTH: str = r##"<path class="tooth" d="M253 240L261 264L269 241L263 246L259 240L255 244Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/>"##
+pub const TOOTH: str = r##"<path class="tooth" d="M253 240L261 264L269 241L263 246L259 240L255 244Z" fill="#fff" stroke="#9fb1b3" stroke-width="1" stroke-linejoin="round"/>"##
 priv const BUBBLES: str = r##"<g class="bubbles"><g><circle cx="236" cy="248" r="7" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="234" cy="246" r="2.0" fill="#f0b3b3"/></g><g><circle cx="246" cy="248" r="10" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="243" cy="244" r="2.8" fill="#f0b3b3"/></g><g><circle cx="239" cy="248" r="5" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="238" cy="246" r="1.4" fill="#f0b3b3"/></g><g><circle cx="250" cy="248" r="8" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="248" cy="245" r="2.2" fill="#f0b3b3"/></g><g><circle cx="233" cy="248" r="9" fill="#c02338" stroke="#7c0d1f" stroke-width="1.500"/><circle cx="230" cy="245" r="2.5" fill="#f0b3b3"/></g></g>"##
 /// The holes he leaves.
 pub const HOLES: str = r##"<g class="holes" fill="#4d0712"><ellipse cx="219" cy="272" rx="5" ry="6"/><ellipse cx="261" cy="272" rx="5" ry="6"/></g>
 "##
-priv const BITE: str = r##"<g class="head bite"><path d="M196 236C214 224 266 224 284 236C280 250 262 252 240 252S200 250 196 236Z" fill="#dfe8e5"/><path d="M200 243Q240 256 280 243" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M211 247L219 274L228 250ZM269 247L261 274L252 250Z" fill="#fff" stroke="#9fb1b3" stroke-width="1.200" stroke-linejoin="round"/></g>
+pub const BITE: str = r##"<g class="head bite"><path d="M196 236C214 224 266 224 284 236C280 250 262 252 240 252S200 250 196 236Z" fill="#dfe8e5"/><path d="M200 243Q240 256 280 243" fill="none" stroke="#6b1a2a" stroke-width="4" stroke-linecap="round"/><path d="M211 247L219 274L228 250ZM269 247L261 274L252 250Z" fill="#fff" stroke="#9fb1b3" stroke-width="1.200" stroke-linejoin="round"/></g>
 "##
 pub const HANDS: str = r##"<g class="hands" fill="none" stroke-linecap="round"><g class="hand"><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#8fa3a6" stroke-width="22"/><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#eef4f1" stroke-width="19"/><path d="M130 342L136 340M139 369L145 369M139 395L145 396M131 420L137 422" stroke="#8e0f22" stroke-width="11"/></g><g transform="matrix(-1 0 0 1 480 0)"><g class="hand"><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#8fa3a6" stroke-width="22"/><path d="M100 351L130 343M98 372L139 369M98 393L139 395M102 414L131 420" stroke="#eef4f1" stroke-width="19"/><path d="M130 342L136 340M139 369L145 369M139 395L145 396M131 420L137 422" stroke="#8e0f22" stroke-width="11"/></g></g></g>
 "##
@@ -88,25 +88,41 @@ priv fn brow(path: str, middle: u64, at: (f64, f64)) -> str {
     "<path transform=\"translate(0 ${dec(down)}) rotate(${dec(turn)} $middle 165)\" d=\"$path\"/>"
 }
 
-/// His head for a still picture: with the face called `name`, or about to bite if there is none.
-pub fn still_head(name: str) -> str {
-    let tilt: f64 = 0.0
-    let up: f64 = 46.0
-    let brows: [(f64, f64); 2] = [(0.0 - 7.0, 16.0), (0.0 - 7.0, 0.0 - 16.0)]
-    let art = "$OPEN_EYES$MAW"
+/// His head with the face called `name`, upright. `peek` only looks, `bite` has his mouth in front
+/// of the picture, and anything else is about to bite.
+pub fn head(name: str) -> str {
+    let brows: [(f64, f64); 2] = [(0.0, 0.0), (0.0, 0.0)]
+    let art = OPEN_EYES.clone()
+    let known = name == "peek" || name == "bite"
+    if name == "bite" { art = "$BLUSH$OPEN_EYES" }
     for face in FACES {
         if face.name != name { continue }
-        tilt = face.tilt
-        up = 40.0
+        known = true
         brows = face.brows
-        let more = match name {
-            "chipped" => "<g transform=\"translate(80 -72) rotate(35 261 250)\">$TOOTH</g>",
-            "fizzy" => "<g fill=\"#c02338\" stroke=\"#7c0d1f\" stroke-width=\"1.5\"><circle cx=\"158\" cy=\"236\" r=\"8\"/><circle cx=\"136\" cy=\"196\" r=\"10\"/><circle cx=\"320\" cy=\"226\" r=\"7\"/><circle cx=\"350\" cy=\"186\" r=\"11\"/><circle cx=\"126\" cy=\"140\" r=\"6\"/></g>",
-            _ => "",
-        }
-        art = "${if face.blush { BLUSH } else { "" }}${face.art}$more"
+        art = "${if face.blush { BLUSH } else { "" }}${face.art}"
     }
-    "<g transform=\"translate(0 -${dec(up)}) rotate(${dec(tilt)} 240 250)\">$SKULL<g fill=\"#14191f\" stroke=\"#14191f\" stroke-width=\"2\" stroke-linejoin=\"round\">${brow(LEFT_BROW, 203, brows[0])}${brow(RIGHT_BROW, 277, brows[1])}</g>$art</g>"
+    if !known {
+        brows = [(0.0 - 7.0, 16.0), (0.0 - 7.0, 0.0 - 16.0)]
+        art = "<g transform=\"translate(0 194) scale(1 1.3) translate(0 -194)\">$OPEN_EYES</g>$MAW"
+    }
+    "$SKULL<g fill=\"#14191f\" stroke=\"#14191f\" stroke-width=\"2\" stroke-linejoin=\"round\">${brow(LEFT_BROW, 203, brows[0])}${brow(RIGHT_BROW, 277, brows[1])}</g>$art"
+}
+
+/// How far the head turns with that face, in degrees.
+pub fn tilt(name: str) -> f64 {
+    for face in FACES { if face.name == name { return face.tilt } }
+    0.0
+}
+
+/// His head for a still picture, where it ends up, with whatever flies off it.
+pub fn still_head(name: str) -> str {
+    let more = match name {
+        "chipped" => "<g transform=\"translate(80 -72) rotate(35 261 250)\">$TOOTH</g>",
+        "fizzy" => "<g fill=\"#c02338\" stroke=\"#7c0d1f\" stroke-width=\"1.5\"><circle cx=\"158\" cy=\"236\" r=\"8\"/><circle cx=\"136\" cy=\"196\" r=\"10\"/><circle cx=\"320\" cy=\"226\" r=\"7\"/><circle cx=\"350\" cy=\"186\" r=\"11\"/><circle cx=\"126\" cy=\"140\" r=\"6\"/></g>",
+        _ => "",
+    }
+    let up: u64 = if name.is_empty() { 46 } else { 40 }
+    "<g transform=\"translate(0 -$up) rotate(${dec(tilt(name))} 240 250)\">${head(name)}$more</g>"
 }
 
 /// One of the diagnoses, without anybody's numbers. A shared link shows it before it is opened.

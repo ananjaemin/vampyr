@@ -1,0 +1,61 @@
+/// `vampyr_film PHOTOS DIR` cuts the vampire and the photos into the pictures that the video is made
+/// of. PHOTOS has a `name.jpg` for everybody in it. See `../youre_next.blood`.
+namespace vampyr_film
+
+/// Pixels to a unit of the vampire's grid.
+priv const SCALE: f64 = 3.0
+
+pub struct Bad { why: str }
+
+/// `art` in a picture that shows the part of the grid from `x`, `y`.
+priv fn cel(dir: str, name: str, art: str, x: i64, y: i64, w: u64, h: u64) needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let (wide, high) = ((w.to_f64() * SCALE).to_u64(), (h.to_f64() * SCALE).to_u64())
+    let drawing = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$wide\" height=\"$high\" viewBox=\"$x $y $w $h\">${vampyr.VAMPIRE_DEFS}${vampyr_card.plain(art)}</svg>"
+    let s = svg.render(std.bytes.of_str(drawing), wide, high) catch { _ => fail Bad { why: name.clone() } }
+    save("$dir/$name.png", image.Image { w: s.width.to_u32(), h: s.height.to_u32(), pixels: move s.pixels })?
+}
+
+priv fn save(path: str, move picture: image.Image) needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let png = image.png_encode(picture) catch { _ => fail Bad { why: path.clone() } }
+    std.sys.Fs.write(path, png)?
+}
+
+/// The photo as a disc, with its color and after he has drunk it.
+priv fn photo(from: str, dir: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let src = vampyr_card.read_photo(std.sys.Fs.read("$from/$name.jpg")?) catch { _ => fail Bad { why: name.clone() } }
+    let (side, r) = (540u64, 270.0f64)
+    let big = image.resample(src, side.to_u32(), side.to_u32(), .Lanczos) catch { _ => fail Bad { why: name.clone() } }
+    let gray = big.pixels.clone()
+    for y in 0..side { for x in 0..side {
+        let at = (y * side + x) * 4
+        let (dx, dy) = (x.to_f64() + 0.5 - r, y.to_f64() + 0.5 - r)
+        let edge = std.num.min(std.num.max(r - (dx * dx + dy * dy).sqrt(), 0.0), 1.0)
+        let light = gray[at].to_f64() * 0.2126 + gray[at + 1].to_f64() * 0.7152 + gray[at + 2].to_f64() * 0.0722
+        let pale = std.num.min(std.num.max((light * 1.2 - 128.0) * 0.8 + 134.0, 0.0), 255.0).to_u8()
+        for i in 0..3 { gray[at + i] = pale }
+        gray[at + 3] = (edge * 255.0).to_u8()
+        big.pixels[at + 3] = (edge * 255.0).to_u8()
+    } }
+    save("$dir/$name.png", big)?
+    save("$dir/$name-gray.png", image.Image { w: side.to_u32(), h: side.to_u32(), pixels: gray })?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2 { std.sys.Stdio.eprintln("usage: vampyr_film PHOTOS DIR"); return 2 }
+        let (photos, dir) = (args[0].clone(), args[1].clone())
+        cel(dir, "cape", vampyr.CAPE, -70, 60, 620, 466)?
+        for face in ["loom", "peek", "bite", "wired", "stuffed", "fizzy", "chipped", "bitter", "doubtful", "hungry", "tipsy", "moved"] {
+            cel(dir, face, vampyr.head(face), 110, 40, 260, 256)?
+        }
+        cel(dir, "fangs", vampyr.BITE, 190, 220, 100, 60)?
+        cel(dir, "holes", vampyr.HOLES, 210, 262, 60, 20)?
+        cel(dir, "hands", vampyr.HANDS, 80, 325, 320, 115)?
+        cel(dir, "tooth", vampyr.TOOTH, 246, 230, 30, 40)?
+        cel(dir, "white", "<circle cx=\"50\" cy=\"50\" r=\"50\" fill=\"#fff\"/>", 0, 0, 100, 100)?
+        cel(dir, "red", "<circle cx=\"20\" cy=\"20\" r=\"20\" fill=\"#b5172f\"/>", 0, 0, 40, 40)?
+        for name in ["torvalds", "shadcn", "t3dotgg", "dhh", "karpathy", "sindresorhus", "kentcdodds", "gaearon", "antfu", "kitlangton", "thdxr", "jlongster"] { photo(photos, dir, name)? }
+        0
+    }
+}

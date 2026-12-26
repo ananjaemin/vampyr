@@ -1,0 +1,12 @@
+Package {
+    name: "vampyr_film"
+    version: "0.1.0"
+    entry: "vampyr_film.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    deps: [
+        Dep { name: "vampyr", caps: [] }
+        Dep { name: "vampyr_card", caps: [] }
+        Dep { name: "svg", source: .Blood, caps: [] }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

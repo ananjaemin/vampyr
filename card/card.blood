@@ -89,7 +89,7 @@ priv fn put_lines(mut o: std.bytes.Bytes, s: str, y: f64, size: f64, heavy: bool
 }
 
 /// `pkg/svg` has no radial gradients.
-priv fn plain(art: str) -> str { art.replace("r=\"26\" fill=\"url(#v-blush)\"", "r=\"19\" fill=\"#d9233f\" fill-opacity=\".3\"").replace("fill=\"url(#v-blush)\"", "fill=\"#d9233f\" fill-opacity=\".3\"") }
+pub fn plain(art: str) -> str { art.replace("r=\"26\" fill=\"url(#v-blush)\"", "r=\"19\" fill=\"#d9233f\" fill-opacity=\".3\"").replace("fill=\"url(#v-blush)\"", "fill=\"#d9233f\" fill-opacity=\".3\"") }
 
 priv fn open_svg(mut o: std.bytes.Bytes) {
     o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$WIDTH\" height=\"$HEIGHT\" viewBox=\"0 0 $WIDTH $HEIGHT\">\n")
@@ -174,7 +174,7 @@ priv fn put_photo(mut pixels: [u8], photo: image.Image) {
 pub struct Undrawable { why: str }
 
 /// GitHub has only these two. All of `image.decode` would make the page a third bigger.
-priv fn read_photo(photo: [u8]) -> image.Image fails { image.Error } {
+pub fn read_photo(photo: [u8]) -> image.Image fails { image.Error } {
     if photo[0] == 0x89 { image.png_decode(photo, image.Caps.default(), .Libpng)? } else { image.jpeg_decode(photo, image.Caps.default(), 8)? }
 }
 

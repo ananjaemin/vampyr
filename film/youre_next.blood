@@ -1,0 +1,616 @@
+/// You're next. The vampire drinks from people everybody knows, and then finds the viewer.
+/// A film for Bloodshot, 1080x1350. See the README for how to render it.
+namespace bloodshot.youre_next
+
+// ------------------------------------------------------------------------------------ the clock
+// Times are in beats.
+
+priv const BPM: f64 = 128.0
+priv const REPORT: f32 = 7.0
+priv const RX: f32 = 9.25
+priv const WALL: f32 = 26.0
+priv const YOU: f32 = 27.75
+priv const PUSH: f32 = 29.5
+priv const PEEK: f32 = 31.5
+priv const DUCK: f32 = 33.5
+priv const LOOM: f32 = 34.0
+priv const END: f32 = 42.0
+
+priv fn beat_ns(b: f32) -> u64 { (b.to_f64() * 60.0 / BPM * 1000000000.0).to_u64() }
+priv fn seconds(beats: f32) -> f32 { beats * 60.0 / 128.0 }
+
+/// Somebody who gets drunk from. `bite` is before the start for those who already were.
+priv struct Meal { who: str, face: str, from: f32, bite: f32, react: f32, until: f32, ground: u32, title: str, why: str }
+
+priv const MEALS: [Meal; 8] = [
+    Meal { who: "torvalds", face: "doubtful", from: 0.0, bite: 2.0, react: 4.0, until: 7.0, ground: 0, title: "Universal recipient", why: "Runs on donated code." }
+    Meal { who: "shadcn", face: "bitter", from: 11.5, bite: 12.0, react: 13.0, until: 15.0, ground: 1, title: "Open wound", why: "60% of commits fix something." }
+    Meal { who: "t3dotgg", face: "chipped", from: 15.0, bite: 15.5, react: 16.5, until: 18.5, ground: 2, title: "Cyborg", why: "5,923 contributions in one day." }
+    Meal { who: "thdxr", face: "fizzy", from: 18.5, bite: 19.0, react: 20.0, until: 22.0, ground: 3, title: "Racing pulse", why: "427 contributions in one day." }
+    Meal { who: "sindresorhus", face: "wired", from: 22.0, bite: 0.0, react: 22.0, until: 23.0, ground: 2, title: "Vampire", why: "1,002 commits after midnight." }
+    Meal { who: "kentcdodds", face: "stuffed", from: 23.0, bite: 0.0, react: 23.0, until: 24.0, ground: 1, title: "Won’t clot", why: "202 days without stopping." }
+    Meal { who: "gaearon", face: "hungry", from: 24.0, bite: 0.0, react: 24.0, until: 25.0, ground: 0, title: "Speechless", why: "35% of commits are one word." }
+    Meal { who: "karpathy", face: "tipsy", from: 25.0, bite: 0.0, react: 25.0, until: 26.0, ground: 3, title: "Moonlighter", why: "45% of contributions land on a weekend." }
+]
+
+/// 4, 5 and 4 in a row, with nobody in the middle.
+priv const CROWD: [(str, str); 13] = [
+    ("kitlangton", "Cyborg"), ("thdxr", "Racing pulse"), ("torvalds", "Universal recipient"), ("dhh", "Cyborg")
+    ("jlongster", "Healthy"), ("shadcn", "Open wound"), ("", ""), ("karpathy", "Moonlighter"), ("gaearon", "Speechless")
+    ("sindresorhus", "Vampire"), ("antfu", "Echo syndrome"), ("kentcdodds", "Won’t clot"), ("t3dotgg", "Cyborg")
+]
+
+// ------------------------------------------------------------------------------------ the pictures
+
+/// Slot 1 is the first. `cels.blood` makes all but the last two, which show the site.
+priv const CELS: [str; 36] = [
+    "cape", "loom", "peek", "bite", "wired", "stuffed", "fizzy", "chipped", "bitter", "doubtful", "hungry", "tipsy", "fangs", "holes", "hands", "tooth", "white", "red"
+    "torvalds", "shadcn", "t3dotgg", "thdxr", "torvalds-gray", "shadcn-gray", "t3dotgg-gray", "dhh-gray", "karpathy-gray", "sindresorhus-gray"
+    "kentcdodds-gray", "gaearon-gray", "antfu-gray", "kitlangton-gray", "thdxr-gray", "jlongster-gray", "report-empty", "report"
+]
+
+priv fn slot(name: str) -> u32 {
+    for i in 0..CELS.len() { if CELS[i] == name { return (i + 1).to_u32() } }
+    0u32
+}
+
+// ------------------------------------------------------------------------------------ shape and motion
+
+priv const W: f32 = 540.0
+priv const H: f32 = 675.0
+/// The middle of the picture he holds, which the camera moves around.
+priv const CX: f32 = 270.0
+priv const CY: f32 = 348.1
+/// Points to a unit of the vampire's grid.
+priv const K: f32 = 0.875
+
+priv const INK: ui.Color = ui.Color.srgb(20u8, 25u8, 31u8, 1.0)
+priv const BLOOD: ui.Color = ui.Color.srgb(142u8, 15u8, 34u8, 1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+priv const DROP: ui.Color = ui.Color.srgb(181u8, 23u8, 47u8, 1.0)
+
+priv fn ground(i: u32) -> ui.Color {
+    match i {
+        1u32 => ui.Color.srgb(239u8, 195u8, 196u8, 1.0)
+        2u32 => ui.Color.srgb(246u8, 243u8, 239u8, 1.0)
+        3u32 => BLOOD
+        _ => ui.Color.srgb(207u8, 216u8, 220u8, 1.0)
+    }
+}
+
+priv fn gx(x: f32) -> f32 { CX + (x - 240.0) * K }
+priv fn gy(y: f32) -> f32 { CY + (y - 375.0) * K }
+priv fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+priv fn out(u: f32) -> f32 { let v = 1.0 - ui.clamp01(u); 1.0 - v * v * v }
+/// Past the end by a tenth, and back.
+priv fn back(u: f32) -> f32 { let v = ui.clamp01(u) - 1.0; 1.0 + 2.7 * v * v * v + 1.7 * v * v }
+priv fn soft(u: f32) -> f32 { let v = ui.clamp01(u); v * v * (3.0 - 2.0 * v) }
+priv fn chance(i: f32) -> f32 { let x = (i * 127.1 + 3.7).sin() * 43758.5; x - x.floor() }
+
+/// Where the camera is: how close, and how far it was knocked.
+@derive(Copy)
+priv struct Eye { zoom: f32 = 1.0, dy: f32 = 0.0 }
+
+/// Scale and turn about a point of the page, seen through `eye`.
+priv fn seen(eye: Eye, ax: f32, ay: f32, tx: f32, ty: f32, sx: f32, sy: f32, turn: f32, alpha: f32) -> bloodshot.gpu.LayerTransform {
+    bloodshot.gpu.LayerTransform {
+        anchor_x: ax, anchor_y: ay, sx: sx * eye.zoom, sy: sy * eye.zoom, rotate_deg: turn, opacity: alpha
+        tx: tx * eye.zoom + (ax - CX) * (eye.zoom - 1.0), ty: ty * eye.zoom + (ay - CY) * (eye.zoom - 1.0) + eye.dy
+    }
+}
+
+priv fn cel(mut stage: bloodshot.Stage, name: str, x: f32, y: f32, w: f32, h: f32) {
+    stage.image(slot(name), ui.Rect.new(gx(x), gy(y), w * K, h * K), 1.0)
+}
+
+priv fn disc(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, r: f32, ink: ui.Color) {
+    if r < 0.2 { return }
+    let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), bloodshot.PanelSpec { radius: r, fill: ink })
+}
+
+/// A disc that may leave the frame.
+priv fn ball(mut stage: bloodshot.Stage, name: str, x: f32, y: f32, r: f32) { stage.image(slot(name), ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), 1.0) }
+
+/// How he holds himself. `head` is how far down his head is, in units of his grid.
+@derive(Copy)
+priv struct Pose { head: f32 = 210.0, big: f32 = 1.0, turn: f32 = 0.0, jig: f32 = 0.0, cape_x: f32 = 0.2, cape_y: f32 = 0.3, hands: f32 = 0.0 }
+
+/// One line of type, measured when the film is made.
+priv struct Line { text: str, size: f32, width: f32, face: u8, edges: Vec<f32> }
+
+priv fn Line.times(l: Line, k: f32) -> Line { Line { text: l.text.clone(), size: l.size * k, width: l.width * k, face: l.face, edges: l.edges.map { x => x * k } } }
+
+priv const BOLD: u8 = 16u8
+priv const MEDIUM: u8 = 17u8
+
+priv fn line(text: str, most: f32, face: u8, room: f32) -> Line needs { bloodshot.TextHost } {
+    let letters: f32 = 0.0
+    for _ in text.chars() { letters += 1.0 }
+    let wide = bloodshot.exact_advance(text, 100.0, face) - (letters - 1.0) * 100.0 * TIGHT
+    let size = std.num.min(most, room * 100.0 / wide)
+    Line { text: text.clone(), size, width: wide * size / 100.0, face, edges: bloodshot.exact_char_offsets(text, size, face) }
+}
+
+/// How much closer than usual the letters are, in em.
+priv const TIGHT: f32 = 0.035
+
+/// The line with its middle at `x` and its top at `y`.
+priv fn write(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, l: Line, x: f32, y: f32, ink: ui.Color) {
+    bloodshot.draw_text_tracked_at(mut v, mut stage, key, l.text, x - l.width / 2.0, y, bloodshot.TypeStyle.new(l.size, l.face, ink).tracking(0.0 - TIGHT), l.edges, 0u64)
+}
+
+priv struct Words { who: Line, big_who: Line, title: Line, why: Line }
+
+pub struct Rig {
+    words: Vec<Words>, labels: Vec<Line>, hook: Vec<Line>, twelve: Vec<Line>, yet: Vec<Line>
+    next: Line, how: Line, place: Line, you: Line
+}
+
+// ------------------------------------------------------------------------------------ the scenes
+
+/// How far the camera is knocked down, and comes back from. It doesn't rattle: more than three
+/// flashes a second can give people seizures, and an edge that goes back and forth is a flash.
+priv fn knock(b: f32, hit: f32, far: f32) -> f32 {
+    if b < hit { return 0.0 }
+    let s = seconds(b - hit)
+    far * (0.0 - s * 9.0).exp() * ui.clamp01(s * 40.0)
+}
+
+/// Up with the cape from `low` at `loom`, and down on the picture at `bite`.
+priv fn pounce(b: f32, loom: f32, bite: f32, low: f32) -> Pose {
+    if b < bite {
+        let u = back((b - loom) / 0.55)
+        return Pose { head: mix(low, -46.0, u), big: mix(1.0, 1.06, u), cape_x: mix(0.2, 1.04, u), cape_y: mix(0.3, 1.02, u), hands: ui.clamp01(u) }
+    }
+    let u = ui.clamp01((b - bite) / 0.16)
+    let sip = if b > bite + 0.4 { ((b - bite) * 6.2832).sin() * 3.0 } else { 0.0 }
+    Pose { head: mix(-46.0, 0.0, u * u) + sip, big: mix(1.06, 1.0, u), cape_x: 0.95, cape_y: 0.97, hands: 1.0 }
+}
+
+/// He, with a picture of `who` that has lost its color down to `drunk`. No picture is the viewer.
+priv fn vampire(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, eye: Eye, p: Pose, face: str, who: str, drunk: f32, jolt: f32, bitten: bool) {
+    if p.cape_x > 0.25 {
+        stage.layer_begin(v, seen(eye, gx(240.0), gy(380.0), 0.0, 0.0, p.cape_x, p.cape_y, 0.0, 1.0))
+        cel(mut stage, "cape", -70.0, 60.0, 620.0, 466.0)
+        stage.layer_end(v)
+    }
+    let head = seen(eye, gx(240.0), gy(250.0), p.jig * K, p.head * K, p.big, p.big, p.turn, 1.0)
+    if p.head < 200.0 {
+        stage.layer_begin(v, head)
+        cel(mut stage, face, 110.0, 40.0, 260.0, 256.0)
+        stage.layer_end(v)
+    }
+    stage.layer_begin(v, seen(eye, CX, CY, 0.0, jolt * 11.0, 1.0 + jolt * 0.05, 1.0 - jolt * 0.06, 0.0, 1.0))
+    disc(mut v, "shade", CX, CY + 6.0, 122.0, ui.Color.srgb(0u8, 0u8, 0u8, 0.25))
+    disc(mut v, "ring", CX, CY, 121.2, WHITE)
+    let rect = ui.Rect.new(CX - 118.1, CY - 118.1, 236.2, 236.2)
+    if who.is_empty() {
+        write(mut v, mut stage, "you", r.you, CX, CY - r.you.size * 0.62, BLOOD)
+    } else {
+        stage.image(slot("$who-gray"), rect, 1.0)
+        let left = 236.2 * (1.0 - drunk)
+        if left > 0.5 { stage.image_clipped(slot(who), rect, ui.Rect.new(rect.x, rect.y + 236.2 - left, 236.2, left), 1.0, false) }
+        if bitten { cel(mut stage, "holes", 210.0, 262.0, 60.0, 20.0) }
+    }
+    if p.hands > 0.05 { stage.image(slot("hands"), ui.Rect.new(gx(80.0), gy(325.0), 320.0 * K, 115.0 * K), p.hands) }
+    stage.layer_end(v)
+    if face == "bite" {
+        stage.layer_begin(v, head)
+        cel(mut stage, "fangs", 190.0, 220.0, 100.0, 60.0)
+        stage.layer_end(v)
+    }
+}
+
+/// What comes out when he bites.
+priv fn splash(v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, eye: Eye, s: f32) {
+    if s < 0.0 || s > 0.75 { return }
+    stage.layer_begin(v, seen(eye, CX, CY, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0))
+    let t = s + 0.04
+    for i in 0..26 {
+        let n = i.to_f32()
+        // To the sides, not across his face.
+        let up = 0.15 + 0.75 * chance(n)
+        let a = if i % 2 == 0 { 0.0 - up } else { up - 3.1416 }
+        let fast = 220.0 + 480.0 * chance(n + 50.0)
+        ball(mut stage, "red", CX + (if i % 2 == 0 { 24.0 } else { -24.0 }) + a.cos() * fast * t, CY - 98.0 + a.sin() * fast * t + 750.0 * t * t, (2.5 + 8.0 * chance(n + 90.0)) * (1.0 - s / 0.8))
+    }
+    stage.layer_end(v)
+}
+
+/// What the face leaves in the air, `s` seconds after he made it.
+priv fn leavings(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, eye: Eye, face: str, s: f32) {
+    if face == "chipped" && s < 1.1 {
+        // Up and over, turning all the way.
+        let u = s / 1.1
+        let x = mix(261.0, 420.0, u)
+        let y = 210.0 - 330.0 * u + 480.0 * u * u
+        stage.layer_begin(v, seen(eye, gx(261.0), gy(250.0), (x - 261.0) * K, (y - 250.0) * K, 1.3, 1.3, 860.0 * u, ui.clamp01((1.0 - u) * 5.0)))
+        cel(mut stage, "tooth", 246.0, 230.0, 30.0, 40.0)
+        stage.layer_end(v)
+    }
+    if face == "fizzy" {
+        stage.layer_begin(v, seen(eye, CX, CY, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0))
+        for i in 0..7 {
+            let n = i.to_f32()
+            let u = (s - 0.12 - n * 0.13) / 1.1
+            if u < 0.0 || u > 1.0 { continue }
+            let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+            let x = 240.0 + side * (70.0 + 50.0 * chance(n + 5.0)) * out(u * 1.6)
+            let y = 208.0 - 170.0 * u * u
+            let size = (5.0 + 5.0 * chance(n + 30.0)) * ui.clamp01((1.0 - u) * 5.0)
+            disc(mut v, "rim$i", gx(x), gy(y), size + 0.8, ui.Color.srgb(124u8, 13u8, 31u8, 1.0))
+            disc(mut v, "bubble$i", gx(x), gy(y), size, ui.Color.srgb(214u8, 60u8, 80u8, 1.0))
+            disc(mut v, "shine$i", gx(x) - size * 0.3, gy(y) - size * 0.35, size * 0.28, ui.Color.srgb(250u8, 205u8, 208u8, 1.0))
+        }
+        stage.layer_end(v)
+    }
+}
+
+/// Type that lands: `u` is how far it has come.
+priv fn land(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, l: Line, y: f32, ink: ui.Color, from: f32, u: f32) {
+    if u <= 0.0 { return }
+    let k = mix(from, 1.0, out(u))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: CX, anchor_y: y + l.size * 0.6, sx: k, sy: k, opacity: ui.clamp01(u * 3.0) })
+    write(mut v, mut stage, key, l, CX, y, ink)
+    stage.layer_end(v)
+}
+
+priv fn meal(r: Rig, i: u64, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let m = MEALS[i]
+    let w = r.words[i]
+    let first = i == 0
+    let (loud, ink) = if m.ground == 3u32 { (WHITE, WHITE) } else { (BLOOD, INK) }
+    let hit = if m.bite > 0.0 { b - m.bite } else { -1.0 }
+    let s = seconds(hit)
+    let eye = Eye {}
+    if hit >= 0.0 {
+        eye = Eye { zoom: 1.0 + 0.1 * (0.0 - s * 7.0).exp(), dy: knock(b, m.bite, 12.0) }
+    }
+    if !first { eye.zoom += 0.05 * (1.0 - out((b - m.from) / 0.3)) }
+    let jolt = if hit >= 0.0 { (0.0 - s * 10.0).exp() * (s * 20.0).sin() * 1.4 } else { 0.0 }
+    if b < m.react {
+        let pose = if first && b < 1.0 { Pose { head: mix(210.0, 24.0, back((b + 0.12) / 0.4)) } }
+            else if first { pounce(b, 1.0, m.bite, 24.0) }
+            else if b < m.bite { Pose { head: -46.0, big: 1.06, cape_x: 1.04, cape_y: 1.02, hands: 1.0 } }
+            else { pounce(b, m.from, m.bite, 210.0) }
+        let face = if first && b < 1.0 { "peek" } else if b < m.bite { "loom" } else { "bite" }
+        vampire(r, mut v, mut stage, eye, pose, face, m.who, ui.clamp01(hit / (m.react - m.bite - 0.05)), jolt, hit >= 0.0)
+        splash(v, mut stage, eye, s)
+        if first {
+            write(mut v, mut stage, "hook0", r.hook[0], CX, 487.0, INK)
+            let left = CX - (r.hook[1].width + 11.0 + r.hook[2].width) / 2.0
+            write(mut v, mut stage, "hook1", r.hook[1], left + r.hook[1].width / 2.0, 533.0, BLOOD)
+            write(mut v, mut stage, "hook2", r.hook[2], left + r.hook[1].width + 11.0 + r.hook[2].width / 2.0, 533.0, INK)
+        } else {
+            write(mut v, mut stage, "name", w.big_who, CX, 510.0, loud)
+        }
+        return
+    }
+    let l = b - m.react
+    let t = seconds(l)
+    let u = back(l / 0.5)
+    eye.zoom += 0.09 * (1.0 - out(l / 0.35))
+    if first { eye.zoom += 0.02 * soft(l / 3.0) }
+    let turn: f32 = match m.face { "tipsy" => -6.0, "chipped" => 5.0, "doubtful" => 7.0, _ => 0.0 }
+    let pose = Pose { head: mix(0.0, -40.0, u), turn: turn * u, cape_x: mix(0.95, 0.88, u), cape_y: 0.95, hands: 1.0 }
+    match m.face {
+        "wired" => { pose.jig = (t * 57.0).sin() * 1.5 }
+        "stuffed" => { pose.head -= 5.0 * (t * 7.0).sin().abs() }
+        "bitter" => { pose.turn += 5.0 * (t * 18.0).sin() * (0.0 - t * 2.2).exp() }
+        "fizzy" => { pose.turn += 4.0 * (t * 4.8).sin() }
+        "tipsy" => { pose.head -= 14.0 * (0.0 - (t - 0.2) * (t - 0.2) * 300.0).exp() }
+        _ => {}
+    }
+    vampire(r, mut v, mut stage, eye, pose, m.face, m.who, 1.0, jolt, true)
+    splash(v, mut stage, eye, s)
+    leavings(mut v, mut stage, eye, m.face, t)
+    write(mut v, mut stage, "who", w.who, CX, 484.0, ink)
+    land(mut v, mut stage, "title", w.title, 551.0 - w.title.size * 0.62, loud, 1.5, l / 0.35 + 0.05)
+    let late: f32 = if m.bite > 0.0 { 0.45 } else { -0.2 }
+    land(mut v, mut stage, "why", w.why, 603.0, ink, 1.0, (l - late) / 0.4)
+}
+
+/// The site's own page for the first of them, filling in, and then what it prescribes.
+priv fn report(b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let l = b - REPORT
+    let page = ui.Rect.new(0.0, 0.0, W, H)
+    let slide = (1.0 - out(l / 0.4)) * 120.0
+    let u = back((b - RX) / 0.45) * (if b > RX { 1.0 } else { 0.0 })
+    let zoom = mix(1.0 + 0.012 * l, 2.45 + 0.03 * (b - RX), u)
+    // The prescription's middle on the page, and where that goes.
+    let (px, py): (f32, f32) = (424.0, 577.0)
+    let xf = bloodshot.gpu.LayerTransform { sx: zoom, sy: zoom, tx: mix(CX - CX * zoom, CX - px * zoom, u), ty: mix(0.0, H / 2.0 - py * zoom, u) }
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: xf.tx + slide * 2.0, ..xf })
+    stage.image(slot("report-empty"), page, ui.clamp01(l / 0.12))
+    stage.layer_end(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: xf.tx + slide * 2.0, ..xf })
+    let full = slot("report")
+    // Blood rises, the diagnosis lands, the hours are drawn from left to right.
+    let rise = 54.0 * out((l - 0.2) / 0.9)
+    stage.image_clipped(full, page, ui.Rect.new(0.0, 241.0 - rise, 124.0, rise), 1.0, false)
+    stage.image_clipped(full, page, ui.Rect.new(376.0, 241.0 - rise, 164.0, rise), 1.0, false)
+    stage.image_clipped(full, page, ui.Rect.new(124.0, 122.0, 252.0, 40.0), ui.clamp01((l - 0.35) / 0.2), false)
+    stage.image_clipped(full, page, ui.Rect.new(124.0, 162.0, 252.0, 34.0), ui.clamp01((l - 0.6) / 0.2), false)
+    stage.image_clipped(full, page, ui.Rect.new(400.0, 112.0, 140.0 * soft((l - 0.6) / 0.9), 129.0), 1.0, false)
+    stage.layer_end(v)
+    let up = (1.0 - out((l - 0.8) / 0.5)) * 14.0
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: xf.ty + up, opacity: ui.clamp01((l - 0.8) / 0.25), ..xf })
+    stage.image_clipped(full, page, ui.Rect.new(0.0, 262.0, W, H - 262.0), 1.0, false)
+    stage.layer_end(v)
+}
+
+/// Twelve pictures and a gap, and then into the gap.
+priv fn crowd(r: Rig, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let z = (soft((b - PUSH) / 1.8) * (236.2f32 / 92.0).ln()).exp()
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    stage.bleed_begin(v)
+    for i in 0..13 {
+        let (row, col, of): (f32, f32, f32) = if i < 4 { (-1.0, i.to_f32(), 4.0) } else if i < 9 { (0.0, (i - 4).to_f32(), 5.0) } else { (1.0, (i - 9).to_f32(), 4.0) }
+        let (x, y) = (CX + (col - (of - 1.0) / 2.0) * 105.0 * z, CY + row * 131.0 * z)
+        let (who, name) = CROWD[i]
+        if who.is_empty() || x < -150.0 || x > W + 150.0 || y < -190.0 || y > H + 150.0 { continue }
+        let turn = if i > 6 { i - 1 } else { i }
+        let since = b - WALL - turn.to_f32() * 0.085
+        if since <= 0.0 { continue }
+        let size = 46.0 * z * mix(0.3, 1.0, back(since / 0.4))
+        ball(mut stage, "white", x, y, size + 2.0 * z)
+        stage.image(slot("$who-gray"), ui.Rect.new(x - size, y - size, size * 2.0, size * 2.0), ui.clamp01(since / 0.1))
+        stage.image(slot("holes"), ui.Rect.new(x - 11.5 * z, y - 39.0 * z, 23.0 * z, 7.7 * z), 1.0)
+        let l = r.labels[i]
+        if b < PUSH + 0.35 { write(mut v, mut stage, "label$i", l.times(z), x, y + 49.0 * z, BLOOD.with_alpha(ui.clamp01((since - 0.3) / 0.2) * (1.0 - ui.clamp01((b - PUSH) / 0.35)))) }
+    }
+    if b > YOU - 0.25 {
+        let since = b - YOU + 0.25
+        let beat = if b < PUSH { 1.0 + 0.05 * std.num.max(((b - WALL) * 6.2832).sin(), 0.0) } else { 1.0 }
+        let size = 46.0 * z * mix(0.3, 1.0, back(since / 0.4)) * beat
+        disc(mut v, "edge", CX, CY, size + mix(2.5, 3.1, ui.clamp01(z - 1.0)), bloodshot.mix_color(DROP, WHITE, ui.clamp01((z - 2.0) * 2.0)))
+        disc(mut v, "gap", CX, CY, size, WHITE)
+        // Type that is set at a new size every frame flickers, so this is scaled.
+        let k = size / 118.1
+        stage.bleed_end(v)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: CX, anchor_y: CY, sx: k, sy: k })
+        write(mut v, mut stage, "you", r.you, CX, CY - r.you.size * 0.62, BLOOD)
+    }
+    stage.bleed_end(v)
+    stage.layer_end(v)
+    let (lines, ink, at) = if b < YOU { (r.twelve.view_of(), INK, WALL) } else { (r.yet.view_of(), BLOOD, YOU) }
+    let k = mix(1.2, 1.0, out((b - at) / 0.3))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: CX, anchor_y: 104.0, sx: k, sy: k, opacity: 1.0 - ui.clamp01((b - PUSH - 0.2) / 0.5) })
+    write(mut v, mut stage, "say0", lines[0], CX, 54.0, ink)
+    write(mut v, mut stage, "say1", lines[1], CX, 101.0, ink)
+    stage.layer_end(v)
+}
+
+priv fn you_next(r: Rig, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    if b < LOOM {
+        let head = if b < DUCK { mix(210.0, 24.0, back((b - PEEK - 0.3) / 0.4)) } else { mix(24.0, 210.0, soft((b - DUCK) / 0.25)) }
+        vampire(r, mut v, mut stage, Eye {}, Pose { head }, "peek", "", 0.0, 0.0, false)
+        return
+    }
+    let l = b - LOOM
+    let s = seconds(l)
+    let pose = pounce(b, LOOM, 999.0, 210.0)
+    pose.turn = (s * 3.2).sin() * 2.2 * ui.clamp01(s)
+    vampire(r, mut v, mut stage, Eye { zoom: 1.0 + 0.1 * (0.0 - s * 6.0).exp(), dy: knock(b, LOOM, 10.0) }, pose, "loom", "", 0.0, 0.0, false)
+    land(mut v, mut stage, "next", r.next, 476.0, BLOOD, 1.6, l / 0.35 + 0.05)
+    land(mut v, mut stage, "how", r.how, 565.0, INK, 1.0, (l - 1.0) / 0.4)
+    let u = (l - 1.5) / 0.5
+    if u > 0.0 {
+        let k = mix(0.7, 1.0, back(u))
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: CX, anchor_y: 628.0, sx: k, sy: k, opacity: ui.clamp01(u * 4.0) })
+        let w = r.place.width + 32.0
+        let _ = bloodshot.draw_panel_spec(mut v, "pill", ui.Rect.new(CX - w / 2.0, 606.0, w, 44.0), bloodshot.PanelSpec { radius: 7.0, fill: BLOOD })
+        write(mut v, mut stage, "place", r.place, CX, 628.0 - r.place.size * 0.61, WHITE)
+        stage.layer_end(v)
+    }
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let b = (sample.t_ns.to_f64() / 1000000000.0 * BPM / 60.0).to_f32()
+        let now: Option<u64> = .None
+        for i in 0..MEALS.len() { if sample.t_ns >= beat_ns(MEALS[i].from) && sample.t_ns < beat_ns(MEALS[i].until) { now = .Some(i) } }
+        let back_ = if now is .Some(i) { ground(MEALS[i].ground) } else { ground(0u32) }
+        let style = v.style(ui.Style { bg: .Some(back_) })
+        v.stack("root", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            if now is .Some(i) { meal(r, i, b, mut v, mut stage) }
+            else if sample.t_ns < beat_ns(WALL) { report(b, mut v, mut stage) }
+            else if b < PEEK { crowd(r, b, mut v, mut stage) }
+            else { you_next(r, b, mut v, mut stage) }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------ the sound
+// Everything is made here. `t` is in seconds since the sound began.
+
+priv const RATE: f32 = 48000.0
+priv const TAU: f32 = 6.2831855
+
+priv struct Mix { dry: Vec<f32>, wet: Vec<f32>, seed: u64 }
+
+/// A phase that moves on by `hz`, a low-pass filter's memory, and what it does with them.
+@derive(Copy)
+priv struct Voice { phase: f32 = 0.0, low: f32 = 0.0, low2: f32 = 0.0 }
+
+priv fn Voice.turn(mut o: Voice, hz: f32) -> f32 { o.phase += hz / RATE; o.phase -= o.phase.floor(); o.phase }
+priv fn Voice.sine(mut o: Voice, hz: f32) -> f32 { (o.turn(hz) * TAU).sin() }
+priv fn Voice.saw(mut o: Voice, hz: f32) -> f32 { 1.0 - 2.0 * o.turn(hz) }
+priv fn Voice.under(mut o: Voice, x: f32, hz: f32) -> f32 { o.low += (1.0 - (0.0 - TAU * hz / RATE).exp()) * (x - o.low); o.low }
+priv fn Voice.over(mut o: Voice, x: f32, hz: f32) -> f32 { o.low2 += (1.0 - (0.0 - TAU * hz / RATE).exp()) * (x - o.low2); x - o.low2 }
+
+priv fn fall(t: f32, d: f32) -> f32 { (0.0 - t / d).exp() }
+/// Up and down again over `len`.
+priv fn hump(t: f32, len: f32) -> f32 { let s = (3.1416 * std.num.min(t / len, 1.0)).sin(); s * s }
+
+priv fn Mix.noise(mut m: Mix) -> f32 { m.seed = m.seed * 16807 % 2147483647; m.seed.to_f32() / 1073741824.0 - 1.0 }
+
+priv enum Kind { Kick, Hat, Clap, Bass, Hit, Crunch, Whoosh, Gulp, Heart, Ting, Burp, Pop, Hic, Ick, Rise }
+
+/// Adds one sound at beat `b`. `f` is its pitch where it has one, and `room` how much of it echoes.
+priv fn Mix.add(mut m: Mix, b: f32, kind: Kind, len: f32, gain: f32, f: f32, room: f32) {
+    let at = (seconds(std.num.max(b, 0.0)) * RATE).to_u64()
+    let n = (len * RATE).to_u64()
+    let o = Voice {}
+    let p = Voice {}
+    for i in 0..n {
+        if at + i >= m.dry.len() { return }
+        let t = i.to_f32() / RATE
+        let x = match kind {
+            .Kick => o.sine(45.0 + 130.0 * fall(t, 0.03)) * fall(t, 0.11)
+            .Hat => o.over(m.noise(), 7000.0) * fall(t, 0.018)
+            .Clap => o.over(m.noise(), 1200.0) * (fall(t, 0.05) + if t < 0.025 { (t * 380.0).sin().abs() } else { 0.0 })
+            .Bass => { let both = o.saw(f) + p.saw(f * 1.006); o.under(both, 180.0 + 900.0 * fall(t, 0.09)) * fall(t, 0.25) }
+            .Hit => { let hiss = m.noise(); o.sine(38.0 + 90.0 * fall(t, 0.06)) * fall(t, 0.32) * 0.9 + p.under(hiss, 300.0 + 5000.0 * fall(t, 0.05)) * fall(t, 0.1) * 0.7 }
+            .Crunch => o.over(m.noise(), 900.0) * (if (t * 420.0).sin() > 0.1 { 1.0 } else { 0.15 }) * fall(t, 0.055)
+            .Whoosh => { let hiss = m.noise(); o.under(hiss, 400.0 + 5000.0 * hump(t, len)) * hump(t, len) }
+            .Gulp => o.sine(170.0 + 260.0 * std.num.min(t / 0.09, 1.0)) * (3.1416 * t / len).sin()
+            .Heart => o.sine(48.0 + 30.0 * fall(t, 0.03)) * fall(t, 0.08)
+            .Ting => (o.sine(2637.0) + 0.6 * p.sine(3951.0)) * fall(t, 0.22)
+            .Burp => { let throat = o.saw(82.0 - 24.0 * t + 9.0 * (t * 95.0).sin()); o.under(throat, 420.0 + 260.0 * (t * 9.0).sin()) * (0.6 + 0.4 * (t * 175.0).sin()) * hump(t, len) }
+            .Pop => o.sine(f * (1.0 + 0.5 * std.num.min(t / 0.04, 1.0))) * fall(t, 0.025)
+            .Hic => o.sine(420.0 + 9000.0 * t) * (3.1416 * t / len).sin()
+            .Ick => { let throat = o.saw(230.0 - 160.0 * t); o.under(throat, 700.0) * (1.0 + (t * 150.0).sin()) * 0.5 * fall(t, 0.16) }
+            .Rise => { let u = t / len; let hiss = m.noise(); let hum = p.saw(70.0 + 240.0 * u * u); (o.under(hiss, 200.0 + 5000.0 * u * u) * 0.5 + p.under(hum, 900.0) * 0.35) * u * u.sqrt() }
+        }
+        let edge = std.num.min(i.to_f32() / 60.0, 1.0) * std.num.min((n - i).to_f32() / 400.0, 1.0)
+        m.dry[at + i] += x * gain * edge
+        m.wet[at + i] += x * gain * edge * room
+    }
+}
+
+priv fn Mix.hit(mut m: Mix, b: f32, gain: f32) { m.add(b, .Hit, 1.1, 0.8 * gain, 0.0, 0.35) }
+priv fn Mix.crunch(mut m: Mix, b: f32) { m.add(b, .Crunch, 0.16, 0.6, 0.0, 0.2); m.hit(b, 0.75) }
+priv fn Mix.heart(mut m: Mix, b: f32) { m.add(b, .Heart, 0.25, 0.9, 0.0, 0.0); m.add(b + 0.32, .Heart, 0.25, 0.63, 0.0, 0.0) }
+priv fn Mix.pop(mut m: Mix, b: f32, f: f32) { m.add(b, .Pop, 0.09, 0.22, f, 0.3) }
+priv fn Mix.whoosh(mut m: Mix, b: f32, len: f32, gain: f32) { m.add(b, .Whoosh, len, 0.5 * gain, 0.0, 0.2) }
+
+/// A beat of the band, `hats` for the quick ones in between.
+priv fn Mix.bar(mut m: Mix, b: f32, hats: bool) {
+    let i = b.to_u64()
+    m.add(b, .Kick, 0.35, 0.85, 0.0, 0.0)
+    m.add(b + 0.5, .Hat, 0.06, 0.16, 0.0, 0.0)
+    if hats {
+        m.add(b + 0.25, .Hat, 0.06, 0.1, 0.0, 0.0)
+        m.add(b + 0.75, .Hat, 0.06, 0.1, 0.0, 0.0)
+        if i % 2 == 1 { m.add(b, .Clap, 0.22, 0.26, 0.0, 0.3) }
+    }
+    let tune: [f32; 8] = [1.0, 1.0, 1.189, 1.0, 1.498, 1.0, 1.335, 1.189]
+    for h in 0..2 { m.add(b + h.to_f32() * 0.5, .Bass, 0.22, 0.3, 73.42 * tune[(i * 2 + h) % 8], 0.0) }
+}
+
+priv fn soundtrack() -> audio.Buffer {
+    let n = (seconds(END) * RATE).to_u64()
+    let m = Mix { dry: Vec.filled(n, 0.0), wet: Vec.filled(n, 0.0), seed: 7 }
+    m.heart(0.0)
+    m.whoosh(0.95, 0.35, 1.2)
+    m.hit(1.0, 0.45)
+    for x in MEALS {
+        if x.bite > 0.0 {
+            m.crunch(x.bite)
+            let b = x.bite + 0.45
+            while b < x.react - 0.1 { m.add(b, .Gulp, 0.13, 0.3, 0.0, 0.0); b += 0.5 }
+            if x.from > 0.0 { m.whoosh(x.from - 0.12, 0.22, 0.8) }
+        }
+        m.hit(x.react, if x.bite > 0.0 { 0.85 } else { 0.45 })
+        match x.face {
+            "chipped" => m.add(x.react + 0.12, .Ting, 0.9, 0.13, 0.0, 0.6)
+            "fizzy" => m.add(x.react + 0.15, .Burp, 0.5, 0.6, 0.0, 0.0)
+            "bitter" => m.add(x.react + 0.15, .Ick, 0.32, 0.4, 0.0, 0.0)
+            "tipsy" => m.add(x.react + 0.4, .Hic, 0.1, 0.22, 0.0, 0.3)
+            "stuffed" => m.pop(x.react + 0.2, 190.0)
+            _ => {}
+        }
+    }
+    m.whoosh(REPORT - 0.15, 0.3, 1.1)
+    m.hit(REPORT, 0.55)
+    for i in 0..10 { m.pop(REPORT + 0.5 + i.to_f32() * 0.16, 500.0 + i.to_f32() * 45.0) }
+    m.whoosh(RX - 0.1, 0.22, 1.0)
+    m.hit(RX + 0.1, 0.5)
+    for b in 4..WALL.to_u64() { m.bar(b.to_f32(), b >= 7) }
+    for i in 0..12 { m.pop(WALL + i.to_f32() * 0.085 + 0.08, 420.0 * (i.to_f32() * 0.05776).exp()) }
+    m.hit(WALL, 0.5)
+    m.hit(YOU, 0.6)
+    m.heart(YOU)
+    m.heart(YOU + 1.0)
+    m.add(PUSH, .Rise, seconds(PEEK - PUSH), 0.6, 0.0, 0.3)
+    // Quiet before the last one.
+    m.pop(PEEK + 0.4, 300.0)
+    m.heart(PEEK + 0.9)
+    m.whoosh(LOOM - 0.3, 0.3, 1.4)
+    m.hit(LOOM, 1.15)
+    m.add(LOOM + 1.5, .Crunch, 0.16, 0.5, 0.0, 0.2)
+    for b in LOOM.to_u64()..END.to_u64() - 1 { m.bar(b.to_f32(), true) }
+    m.hit(END - 1.0, 0.5)
+
+    // A small room: four echoes that lose their edge, two to a side.
+    let samples: Vec<f32> = Vec.filled(n * 2, 0.0)
+    for i in 0..n { samples[i * 2] = m.dry[i]; samples[i * 2 + 1] = m.dry[i] }
+    let rooms: [(u64, f32); 4] = [(1427, 0.74), (1789, 0.71), (2203, 0.69), (2677, 0.66)]
+    for k in 0..4 {
+        let (late, keep) = rooms[k]
+        let line: Vec<f32> = Vec.filled(late, 0.0)
+        let dull: f32 = 0.0
+        for i in 0..n {
+            let heard = line[i % late]
+            dull += 0.35 * (heard - dull)
+            line[i % late] = m.wet[i] + dull * keep
+            samples[i * 2 + k % 2] += heard * 0.35
+        }
+    }
+    for i in 0..n * 2 { samples[i] = (samples[i] * 1.1).tanh() }
+    audio.master_buffer_lufs(audio.Buffer { sample_rate: 48000u32, samples }, -14.0, -1.5)
+}
+
+// ------------------------------------------------------------------------------------ the film
+
+/// Where `cels.blood` put the pictures.
+priv fn folder() -> str needs { std.sys.Env } { std.sys.Env.var("VAMPYR_CELS") ?? "target/cels" }
+
+priv fn scene(cels: str, wav: str) -> bloodshot.Scene<Rig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let faces = "/System/Library/Fonts/HelveticaNeue.ttc"
+    let _ = bloodshot.register_font_face(faces, "HelveticaNeue-Bold", BOLD)
+    let _ = bloodshot.register_font_face(faces, "HelveticaNeue-Medium", MEDIUM)
+    let words: Vec<Words> = []
+    for m in MEALS {
+        words.push(Words {
+            who: line("@${m.who}", 21.0, BOLD, 480.0), big_who: line("@${m.who}", 65.0, BOLD, 495.0)
+            title: line(m.title, 84.0, BOLD, 496.0), why: line(m.why, 25.0, BOLD, 490.0)
+        })
+    }
+    let labels: Vec<Line> = []
+    for c in CROWD { let (_, name) = c; labels.push(line(name, 12.5, BOLD, 200.0)) }
+    let rig = Rig {
+        words, labels
+        hook: [line("A vampire drank", 44.0, BOLD, 500.0), line("Linus Torvalds’", 44.0, BOLD, 500.0), line("commits.", 44.0, BOLD, 500.0)]
+        twelve: [line("12 developers.", 46.0, BOLD, 500.0), line("12 diagnoses.", 46.0, BOLD, 500.0)]
+        yet: [line("You don’t have", 46.0, BOLD, 500.0), line("one yet.", 46.0, BOLD, 500.0)]
+        next: line("You’re next.", 79.0, BOLD, 500.0), how: line("Type your GitHub username.", 27.0, BOLD, 500.0)
+        place: line("ananjaemin.github.io/vampyr", 25.0, BOLD, 480.0), you: line("@you", 59.0, BOLD, 200.0)
+    }
+    let seq = bloodshot.Seq.new()
+    let marks: [(str, f32); 8] = [("Peek", 0.0), ("Bite", 2.0), ("Diagnosis", 4.0), ("Report", REPORT), ("Prescription", RX), ("Crowd", WALL), ("Gap", YOU), ("You", LOOM)]
+    for (name, b) in marks { seq.seek(beat_ns(b)); let _ = seq.beat(name) }
+    seq.seek(beat_ns(END))
+    let cuts: Vec<u64> = [beat_ns(REPORT), beat_ns(WALL)]
+    for m in MEALS { if m.from > 0.0 { cuts.push(beat_ns(m.from)) } }
+    let images: Vec<bloodshot.ImageSpec> = []
+    for i in 0..CELS.len() { images.push(bloodshot.ImageSpec { slot: (i + 1).to_u32(), path: "$cels/${CELS[i]}.png" }) }
+    bloodshot.write_wav_i16(wav, soundtrack())?
+    bloodshot.Scene<Rig> {
+        title: "You're next", duration_ns: beat_ns(END), rig, tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single(wav)], images, cuts
+        fonts: [bloodshot.FontSpec { slot: BOLD, spec: "HelveticaNeue-Bold" }, bloodshot.FontSpec { slot: MEDIUM, spec: "HelveticaNeue-Medium" }]
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1080u32), height_px: bloodshot.EvenPx(1350u32), shutter_samples: bloodshot.SubSamples(16u8)
+            theme: ui.tokens.Theme.Light, ..bloodshot.CanvasSpec.hd1080p60()
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(scene(folder(), "target/youre_next.wav")?) } catch {
+            e => { std.sys.Stdio.eprintln("You're next: ${e.detail}"); 1u8 }
+        }
+    }
+}

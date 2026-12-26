@@ -15,6 +15,7 @@ There is no server. The browser asks GitHub's public search itself, without sign
 | `wasm` | The functions a browser can call |
 | `cli` | Draws the icons |
 | `web` | The page's script and styles, and the build |
+| `film` | The video, for [Bloodshot](https://github.com/anomalyco/bloodshot): picture and sound |
 
 ## Run it
 
@@ -33,6 +34,20 @@ If linking fails on macOS with "unknown architecture", your command line tools a
 ## Put it online
 
 Push to `main`, and in the repository's settings set the source of Pages to "GitHub Actions". `.github/workflows/pages.yml` does the rest, and repeats it every day.
+
+## The video
+
+`film/youre_next.blood` is a film for Bloodshot 0.1.1, and `film/cels` cuts the vampire and the photos into pictures for it. Put a `name.jpg` for everybody in it into a folder `photos`, and two screenshots of a report, `report.png` and `report-empty.png`, next to the pictures.
+
+```sh
+blood build vampyr_film.main -o web/build/vampyr_film
+web/build/vampyr_film photos web/build/cels
+cp film/youre_next.blood ../bloodshot/src/examples/flagship/
+cd ../bloodshot && ./scripts/bloodshot build youre_next
+VAMPYR_CELS=../vampyr/web/build/cels ./target/youre_next -o youre_next.mp4 --no-verify
+```
+
+Bloodshot's verifier objects to a cape that leaves the frame and to type that slams, hence `--no-verify`. Its flash check passes.
 
 ## What it counts
 

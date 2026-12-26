@@ -18,13 +18,15 @@ function fit() {
   if (wide > room) title.style.fontSize = `${parseFloat(getComputedStyle(title).fontSize) * room / wide * .99}px`;
 }
 
-/** Links to the picture of the report, `picture` or else the file that "Save picture" links to.
+/** Shows the picture of the report, `picture` or else the file that "Save picture" links to.
  * Phones pass it to an app along with the words. Elsewhere "Post to X" copies it, to be pasted. */
 async function prepareShare(picture) {
-  const save = document.querySelector("a.save"), post = document.querySelector("a.post"), hint = document.querySelector(".share p");
+  const save = document.querySelector("a.save"), post = document.querySelector(".act .post"), send = document.querySelector("dialog.send");
   if (!save) return;
-  if (picture) save.href = URL.createObjectURL(picture);
-  else picture = await fetch(save.href).then(r => r.ok ? r.blob() : null).catch(() => null);
+  if (picture) {
+    save.href = URL.createObjectURL(picture);
+    for (const img of document.querySelectorAll(".share .card, .send img")) img.src = save.href;
+  } else picture = await fetch(save.href).then(r => r.ok ? r.blob() : null).catch(() => null);
   if (!picture) return;
   const files = [new File([picture], save.download, { type: "image/png" })];
   const share = async (event, data) => { event.preventDefault(); await navigator.share(data).catch(() => {}); }; // closing the menu is not an error
@@ -34,17 +36,19 @@ async function prepareShare(picture) {
     post.addEventListener("click", event => share(event, { files, text: `${words.get("text")} ${words.get("url")}` }));
     save.addEventListener("click", event => share(event, { files })); // phones hide downloads
   } else if (navigator.clipboard?.write && window.ClipboardItem) {
-    hint.classList.add("on");
+    if (/Mac/.test(navigator.platform)) send.querySelector("kbd").textContent = "⌘V";
+    send.querySelector("a").addEventListener("click", () => setTimeout(() => send.close()));
+    send.addEventListener("click", event => { if (event.target === send) send.close(); }); // beside it
     post.addEventListener("click", async event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
-      // The page has to be in front while it copies, so X opens afterwards.
       const copied = await navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]).then(() => true, () => false);
-      if (copied) hint.textContent = hint.dataset.done; else hint.classList.remove("on");
+      if (copied) return send.showModal();
       const page = window.open(post.href, "_blank");
       if (page) page.opener = null; else location.href = post.href;
     });
   }
+  save.dataset.ready = "";
 }
 
 class NoSuchPerson extends Error {}
@@ -239,7 +243,7 @@ async function report(status) {
   const [bytes] = await Promise.all([photo, pause(matchMedia("(prefers-reduced-motion: reduce)").matches ? 50 : 1800)]);
   const card = lab.call("card_png", facts, new Uint8Array(bytes), `${location.host}${base}`);
   if (card.status === 200) await prepareShare(new Blob([card.bytes], { type: "image/png" }));
-  else document.querySelector("a.save").remove();
+  else for (const gone of document.querySelectorAll("a.save, .share .card")) gone.remove();
 }
 
 function start() {

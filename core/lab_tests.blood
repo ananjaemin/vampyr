@@ -106,7 +106,7 @@ test "every hostile message is escaped" {
     for i in 0..40 { list.push(commit("$i", "2026-05-01T12:00:00Z", if i % 2 == 0 { bad } else { "oops<img/src=x>" }, 1)) }
     for l in [Lang.En, Lang.Ko] {
         let html = report_page(Site { origin: "https://x.test", base: "/v", lang: l }, examine(facts_of(list)?, l), .Asked)
-        assert !html.contains("<script>alert") && !html.contains("<img") && html.contains("&lt;script&gt;")
+        assert !html.contains("<script>alert") && !html.contains("<img/") && html.contains("&lt;img/") && html.contains("&lt;script&gt;")
     }
     let page = trouble_page(Site { origin: "https://x.test", base: "/v", lang: .En }, .NoSuchPerson, "\"><b>")
     assert !page.contains("\"><b>")

@@ -375,16 +375,28 @@ footer.front { margin-top: 36px; }
 }
 .summary { overflow-wrap: anywhere; }
 
-/* Right under the tube. On a phone the tube is taller than the screen, so there it waits at the bottom. */
-.share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: min(1180px, 100% - 80px); margin: 14px auto 0; }
-.share p { display: none; margin-inline-start: 6px; color: var(--soft); font-size: var(--label-size); }
-.share p.on { display: block; }
+/* Right under the tube. On a phone the tube is taller than the screen, so there the buttons wait at the bottom. */
+.share { display: flex; align-items: center; gap: 26px; width: min(1180px, 100% - 80px); margin: 6px auto 0; }
+.share .card { width: 280px; height: auto; border-radius: 6px; background: #dfe6e8; box-shadow: 0 1px 2px #34495340, 0 10px 22px -10px #34495380; }
+.share .card:not([src]) { animation: wait 1.2s ease-in-out infinite alternate; }
+@keyframes wait { to { background: #c3ced3; } }
+.act { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 700px) {
-  .share { position: sticky; bottom: 0; z-index: 2; width: 100%; margin: 0; padding: 10px 24px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(#cfd8dc00, var(--bench) 12px); }
-  .share a { flex: 1; }
-  .share .post { flex: 1.6; }
-  .share p { flex: 1 0 100%; margin: 0; text-align: center; }
+  .share { display: contents; }
+  .share .card { display: block; width: calc(100% - 48px); margin: 12px auto 4px; }
+  .act { position: sticky; bottom: 0; z-index: 2; padding: 12px 24px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(#cfd8dc00, var(--bench) 12px); }
+  .act a { flex: 1; }
+  .act .post { flex: 1.6; }
 }
+.send { width: min(520px, 100vw - 32px); padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: #fff; color: var(--ink); box-shadow: 0 30px 80px -20px #000a; }
+.send::backdrop { background: #14191fa6; }
+.send img { display: block; width: 100%; height: auto; }
+.send h2 { margin: 20px 24px 4px; font-size: 26px; letter-spacing: -.025em; line-height: 1.15; }
+.send p { margin: 0 24px; line-height: 1.5; text-wrap: pretty; }
+.send kbd { display: inline-block; padding: 1px 9px 2px; border: 1px solid #9daab0; border-bottom-width: 3px; border-radius: 6px; background: #f4f6f6; font: inherit; font-weight: 700; white-space: nowrap; }
+.send form { display: flex; gap: 8px; padding: 18px 24px 24px; }
+.send button { height: 46px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 4px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.send button:hover { background: #e4eaec; }
 .save { display: inline-grid; place-items: center; height: 46px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 4px; font-weight: 700; white-space: nowrap; text-decoration: none; }
 .save:hover { background: #e4eaec; }
 .save:not([href]) { opacity: .5; }
@@ -504,10 +516,10 @@ footer.front { margin-top: 36px; }
   ::view-transition-new(root) { animation-duration: 300ms; animation-delay: 150ms; }
   article .stage { animation: slide-in 700ms cubic-bezier(.2, .8, .2, 1) backwards; }
   article .surface { animation: fill 1000ms 350ms cubic-bezier(.4, .3, .2, 1) backwards; }
-  article :is(h1, .summary, .share, .bench) { animation: come-up 500ms 550ms cubic-bezier(.2, .8, .2, 1) backwards; }
+  article :is(h1, .summary, .share .card, .act, .bench) { animation: come-up 500ms 550ms cubic-bezier(.2, .8, .2, 1) backwards; }
   article .summary { animation-delay: 700ms; }
   article .hour-list { animation: draw 800ms 700ms cubic-bezier(.4, 0, .3, 1) backwards; }
-  article .share { animation-delay: 850ms; }
+  article :is(.share .card, .act) { animation-delay: 850ms; }
   article .bench { animation-delay: 950ms; }
   article .scale-pin { animation: measure 700ms 1000ms cubic-bezier(.3, .7, .2, 1) backwards; }
 }

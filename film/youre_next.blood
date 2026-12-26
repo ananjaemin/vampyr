@@ -201,6 +201,9 @@ priv fn vampire(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodsh
     }
 }
 
+/// How long he is on his way down, in seconds.
+priv const LANDS: f32 = 0.055
+
 /// What comes out when he bites.
 priv fn splash(v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, eye: Eye, s: f32) {
     if s < 0.0 || s > 0.75 { return }
@@ -273,9 +276,9 @@ priv fn meal(r: Rig, i: u64, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut s
             else if first { pounce(b, 1.0, m.bite, 24.0) }
             else if b < m.bite { Pose { head: -46.0, big: 1.06, cape_x: 1.04, cape_y: 1.02, hands: 1.0 } }
             else { pounce(b, m.from, m.bite, 210.0) }
-        let face = if first && b < 1.0 { "peek" } else if b < m.bite { "loom" } else { "bite" }
+        let face = if first && b < 1.0 { "peek" } else if b < m.bite + 0.11 { "loom" } else { "bite" }
         vampire(r, mut v, mut stage, eye, pose, face, m.who, ui.clamp01(hit / (m.react - m.bite - 0.05)), jolt, hit >= 0.0)
-        splash(v, mut stage, eye, s)
+        splash(v, mut stage, eye, s - LANDS)
         if first {
             write(mut v, mut stage, "hook0", r.hook[0], CX, 487.0, INK)
             let left = CX - (r.hook[1].width + 11.0 + r.hook[2].width) / 2.0
@@ -302,7 +305,7 @@ priv fn meal(r: Rig, i: u64, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut s
         _ => {}
     }
     vampire(r, mut v, mut stage, eye, pose, m.face, m.who, 1.0, jolt, true)
-    splash(v, mut stage, eye, s)
+    splash(v, mut stage, eye, s - LANDS)
     leavings(mut v, mut stage, eye, m.face, t)
     write(mut v, mut stage, "who", w.who, CX, 484.0, ink)
     land(mut v, mut stage, "title", w.title, 551.0 - w.title.size * 0.62, loud, 1.5, l / 0.35 + 0.05)
@@ -316,10 +319,10 @@ priv fn report(b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodsho
     let page = ui.Rect.new(0.0, 0.0, W, H)
     let slide = (1.0 - out(l / 0.4)) * 120.0
     let u = back((b - RX) / 0.45) * (if b > RX { 1.0 } else { 0.0 })
-    let zoom = mix(1.0 + 0.012 * l, 2.45 + 0.03 * (b - RX), u)
+    let zoom = mix(1.0 + 0.012 * l, 2.6 + 0.02 * (b - RX), u)
     // The prescription's middle on the page, and where that goes.
     let (px, py): (f32, f32) = (424.0, 577.0)
-    let xf = bloodshot.gpu.LayerTransform { sx: zoom, sy: zoom, tx: mix(CX - CX * zoom, CX - px * zoom, u), ty: mix(0.0, H / 2.0 - py * zoom, u) }
+    let xf = bloodshot.gpu.LayerTransform { sx: zoom, sy: zoom, tx: mix(CX - CX * zoom, CX - px * zoom, u), ty: mix(0.0, H * 0.45 - py * zoom, u) }
     stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: xf.tx + slide * 2.0, ..xf })
     stage.image(slot("report-empty"), page, ui.clamp01(l / 0.12))
     stage.layer_end(v)
@@ -355,7 +358,7 @@ priv fn crowd(r: Rig, b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: b
         let size = 46.0 * z * mix(0.3, 1.0, back(since / 0.4))
         ball(mut stage, "white", x, y, size + 2.0 * z)
         stage.image(slot("$who-gray"), ui.Rect.new(x - size, y - size, size * 2.0, size * 2.0), ui.clamp01(since / 0.1))
-        stage.image(slot("holes"), ui.Rect.new(x - 11.5 * z, y - 39.0 * z, 23.0 * z, 7.7 * z), 1.0)
+        stage.image(slot("holes"), ui.Rect.new(x - size * 0.25, y - size * 0.85, size * 0.5, size * 0.167), ui.clamp01(since / 0.1))
         let l = r.labels[i]
         if b < PUSH + 0.35 { write(mut v, mut stage, "label$i", l.times(z), x, y + 49.0 * z, BLOOD.with_alpha(ui.clamp01((since - 0.3) / 0.2) * (1.0 - ui.clamp01((b - PUSH) / 0.35)))) }
     }
@@ -579,7 +582,7 @@ priv fn scene(cels: str, wav: str) -> bloodshot.Scene<Rig> needs { std.sys.Fs, b
         })
     }
     let labels: Vec<Line> = []
-    for c in CROWD { let (_, name) = c; labels.push(line(name, 12.5, BOLD, 200.0)) }
+    for c in CROWD { let (_, name) = c; labels.push(line(name, 15.0, BOLD, 100.0)) }
     let rig = Rig {
         words, labels
         hook: [line("A vampire drank", 44.0, BOLD, 500.0), line("Linus Torvalds’", 44.0, BOLD, 500.0), line("commits.", 44.0, BOLD, 500.0)]

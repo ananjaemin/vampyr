@@ -16,7 +16,7 @@ priv fn Site.file(p: Site, path: str) -> str { "${esc(p.base)}$path" }
 /// GitHub Pages can't send headers, so this says what the page may load. The browser runs
 /// WebAssembly and asks GitHub itself, and a public service for the contribution graph: GitHub
 /// doesn't let other sites read that.
-priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com https://avatars.githubusercontent.com https://github-contributions-api.jogruber.de; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
+priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com https://avatars.githubusercontent.com https://github-contributions-api.jogruber.de; img-src 'self' data: blob: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
 
 priv fn put_head(mut o: std.bytes.Bytes, p: Site, title: str, about: str, path: str, image: str, listed: bool) {
     let (t, a) = (esc(title), esc(about))
@@ -189,7 +189,11 @@ pub fn report_page(p: Site, r: Report, shown: Shown) -> str {
     // The link shows the diagnosis before anybody opens it. The picture has the rest.
     let shared = if filed { path.clone() } else { "/is/${kind_of(f).slug}/?u=${f.login}" }
     let post = "https://x.com/intent/post?text=${query_value(post_text(l, r, shown))}&amp;url=${query_value("${p.origin}${p.link(shared)}")}"
-    o.push_str("<div class=\"share\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\" data-share=\"${l.pick("Share", "공유하기")}\">${l.pick("Post to X", "X에 올리기")}</a>\n<a class=\"save\"${if filed { " href=\"${p.file("${path}card.png")}\"" } else { "" }} download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a>\n<p role=\"status\" data-done=\"${l.pick("Picture copied. Paste it into the post.", "그림을 복사했습니다. 글에 붙여 넣으세요.")}\">${l.pick("Copies the picture too. Paste it into the post.", "그림도 복사됩니다. 글에 붙여 넣으세요.")}</p></div>\n")
+    let card = if filed { p.file("${path}card.png") } else { "" }
+    let (src, href) = if filed { (" src=\"$card\"", " href=\"$card\"") } else { ("", "") }
+    o.push_str("<div class=\"share\">\n<img class=\"card\" width=\"1200\" height=\"630\" alt=\"${l.pick("The picture for your post", "글에 붙일 그림")}\"$src>\n<div class=\"act\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\" data-share=\"${l.pick("Share", "공유하기")}\">${l.pick("Post to X", "X에 올리기")}</a>\n<a class=\"save\"$href download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a></div>\n</div>\n")
+    // X takes no pictures from other sites, so this comes before it opens.
+    o.push_str("<dialog class=\"send\" aria-labelledby=\"send\">\n<img width=\"1200\" height=\"630\" alt=\"\"$src>\n<h2 id=\"send\">${l.pick("Picture copied", "그림을 복사했습니다")}</h2>\n<p>${l.pick("X won’t attach it by itself. Click into the post and press <kbd>Ctrl+V</kbd>.", "X에는 자동으로 붙지 않습니다. 글쓰기 창을 누르고 <kbd>Ctrl+V</kbd>를 누르세요.")}</p>\n<form method=\"dialog\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\">${l.pick("Open X", "X 열기")}</a>\n<button>${l.pick("Close", "닫기")}</button></form>\n</dialog>\n")
     o.push_str("<section class=\"bench\" aria-labelledby=\"results-heading\">\n<h2 id=\"results-heading\">${l.pick("Results", "결과")}</h2>\n<div class=\"abnormal\">\n<div>\n")
     put_result(mut o, l, r.main, if d.healthy { "critical healthy" } else { "critical" })
     o.push_str("</div>\n<div class=\"result-group high\">\n")

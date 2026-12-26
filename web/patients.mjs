@@ -23,6 +23,16 @@ async function ask(body) {
   }
 }
 
+/** The contribution graph as everybody sees it. GitHub's API counts differently for every token. */
+async function graphOf(login) {
+  for (let left = 3; ; left--) {
+    const answer = await fetch(`https://github-contributions-api.jogruber.de/v4/${login}?y=last`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (answer?.ok) return new Uint8Array(await answer.arrayBuffer());
+    if (left === 0) throw new Error(`${login}: the graph service said ${answer?.status ?? "nothing"}`);
+    await new Promise(done => setTimeout(done, 10_000)); // it allows 10 requests in 10 seconds
+  }
+}
+
 async function test(login) {
   const answers = [await ask(lab.call("person_request", login, today()).text())];
   for (const step of ["first_pages", "more_pages"]) {
@@ -32,9 +42,7 @@ async function test(login) {
   }
   const { status, text } = lab.call("measure", join(answers));
   if (status !== 200) throw new Error(`${login}: measure gave ${status}`);
-  const calendar = await ask(JSON.stringify({ query: "query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{weeks{contributionDays{date count:contributionCount}}}}}}", variables: { u: login } }));
-  const { weeks } = JSON.parse(new TextDecoder().decode(calendar)).data.user.contributionsCollection.contributionCalendar;
-  const both = lab.call("add_graph", text(), login, today(), JSON.stringify({ contributions: weeks.flatMap(week => week.contributionDays) }));
+  const both = lab.call("add_graph", text(), login, today(), await graphOf(login));
   if (both.status !== 200) throw new Error(`${login}: add_graph gave ${both.status}`);
   const facts = JSON.parse(both.text());
   console.log(facts.login, facts.n, facts.all, facts.blood_type, facts.cut ? `of ${facts.total}` : "");

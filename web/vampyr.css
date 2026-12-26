@@ -377,13 +377,13 @@ footer.front { margin-top: 36px; }
 
 /* Right under the tube. On a phone the tube is taller than the screen, so there the buttons wait at the bottom. */
 .share { display: flex; align-items: center; gap: 26px; width: min(1180px, 100% - 80px); margin: 6px auto 0; }
-.share .card { width: 280px; height: auto; border-radius: 6px; background: #dfe6e8; box-shadow: 0 1px 2px #34495340, 0 10px 22px -10px #34495380; }
-.share .card:not([src]) { animation: wait 1.2s ease-in-out infinite alternate; }
+.share .card { display: block; width: 280px; height: auto; aspect-ratio: 1200 / 630; border-radius: 6px; background: #dfe6e8; box-shadow: 0 1px 2px #34495340, 0 10px 22px -10px #34495380; }
+.share .card:not([src]) { color: transparent; animation: wait 1.2s ease-in-out infinite alternate; }
 @keyframes wait { to { background: #c3ced3; } }
 .act { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 700px) {
   .share { display: contents; }
-  .share .card { display: block; width: calc(100% - 48px); margin: 12px auto 4px; }
+  .share .card { width: calc(100% - 48px); margin: 12px auto 4px; }
   .act { position: sticky; bottom: 0; z-index: 2; padding: 12px 24px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(#cfd8dc00, var(--bench) 12px); }
   .act a { flex: 1; }
   .act .post { flex: 1.6; }

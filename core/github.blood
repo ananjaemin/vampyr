@@ -202,7 +202,8 @@ pub fn read_sample(answers: [u8]) -> Sample fails { Refusal } {
     let user = read_user(mut docs)?
     let pages = read_pages(mut docs)?
     let since = day_of(user.credits.from) catch { _ => fail .BadAnswer { why: "date" } }
-    let until = day_of(user.credits.to) catch { _ => fail .BadAnswer { why: "date" } }
+    // The request ends at the midnight after the last day.
+    let until = (day_of(user.credits.to) catch { _ => fail .BadAnswer { why: "date" } }) - 1
     let out = Sample { login: user.login.clone(), since, until, repos: [], commits: [], total: 0, cut: false }
     let seen: Set<str> = Set.new()
     for credit in busiest(user) {

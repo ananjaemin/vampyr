@@ -30,7 +30,7 @@ pub struct Facts {
     pub busy_day: i64
     pub busy: u64
     pub streak: u64
-    /// The most days between two active days, and the day it ended.
+    /// The most days in a row without anything, and the day that ended it.
     pub gap: u64
     pub back: i64
     pub active: u64
@@ -105,7 +105,7 @@ priv fn count(s: Sample) -> Facts {
         per_day.insert(c.day, today + 1)
         // Merges say what the tool wrote, not the person.
         if c.merge { f.merges += 1; continue }
-        bump(mut said, c.message)
+        if !c.message.is_empty() { bump(mut said, c.message) }
         if first_word(c.message, ["please", "pls", "hopefully", "pray"]) is .Some(_) {
             if f.prayers == 0 { f.prayer = c.message.clone() }
             f.prayers += 1
@@ -142,7 +142,7 @@ priv fn count_days(mut f: Facts, per_day: Map<i64, u64>, span: u64) {
         let apart = (days[i] - days[i - 1]).to_u64()
         run = if apart == 1 { run + 1 } else { 1 }
         f.streak = std.num.max(f.streak, run)
-        if apart > f.gap { f.gap = apart; f.back = days[i] }
+        if apart > f.gap + 1 { f.gap = apart - 1; f.back = days[i] }
     }
     f.active = days.len()
     f.off = span - std.num.min(f.active, span)

@@ -122,7 +122,7 @@ pub fn results(f: Facts, l: Lang) -> Vec<Result> {
 priv fn special(f: Facts, l: Lang, key: Key) -> Option<Result> {
     match key {
         .Gap => .Some(result(l, .Gap, f.gap, 0, 30, .Days, l.pick("Vital signs", "생체 신호"),
-            l.pick("Longest gap between ${if f.graph { "" } else { "public " }}${thing(f, l)}s", "${if f.graph { "" } else { "공개 " }}${thing(f, l)}이 끊긴 가장 긴 기간"))),
+            l.pick("Longest time without a ${if f.graph { "" } else { "public " }}${thing(f, l)}", "${if f.graph { "" } else { "공개 " }}${thing(f, l)}이 끊긴 가장 긴 기간"))),
         .Volume => .Some(volume(f, l)),
         _ => .None,
     }
@@ -196,7 +196,7 @@ pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
                 "하루 15분 햇빛을 쬐세요. 새가 울기 전에 노트북을 덮으세요. 마늘은 피하세요.") }
         },
         .Merges => {
-            let tired = f.gap <= 2
+            let tired = f.gap <= 1
             if en { say(key, "Universal\nrecipient", "Runs on donated code.", "${comma(f.merges)} of ${commits(f.n)} are merges.",
                 "${if tired { "Take two days off in a row. " } else { "" }}Keep accepting donations, but check the type first.") }
             else { say(key, "만능 수혈자", "남이 준 코드로 삽니다.", "커밋 ${comma(f.n)}개 중 ${comma(f.merges)}개가 머지입니다.",
@@ -241,15 +241,15 @@ pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
             else { say(key, "언데드", "${comma(f.gap)}일 동안 생체 신호가 없었습니다.", "${day_name(f.back, l)}에 되살아났습니다.",
                 "아직 묻지 마세요. 관 옆에 노트북을 두세요.") },
         .Streak =>
-            if en { say(key, "Won’t\nclot", "${comma(f.streak)} days without stopping.", "Only ${comma(f.off)} days off ${if whole_year(f) { "all year" } else { "since ${month_name(f.since, l)}" }}.",
+            if en { say(key, "Won’t\nclot", "${comma(f.streak)} days without stopping.", "${if f.off == 0 { "Not one day" } else if f.off == 1 { "Only 1 day" } else { "Only ${comma(f.off)} days" }} off ${if whole_year(f) { "all year" } else { "since ${month_name(f.since, l)}" }}.",
                 "Apply pressure. Skip one day. The contribution graph will forgive you.") }
-            else { say(key, "지혈 불가", "${comma(f.streak)}일 동안 멈추지 않았습니다.", "${if whole_year(f) { "1년 동안" } else { "${month_name(f.since, l)}부터" }} ${comma(f.off)}일만 쉬었습니다.",
+            else { say(key, "지혈 불가", "${comma(f.streak)}일 동안 멈추지 않았습니다.", "${if whole_year(f) { "1년 동안" } else { "${month_name(f.since, l)}부터" }} ${if f.off == 0 { "하루도 안 쉬었습니다." } else { "${comma(f.off)}일만 쉬었습니다." }}",
                 "꾹 눌러 주세요. 하루만 쉬세요. 잔디밭은 용서해 줄 겁니다.") },
         .Repeat => {
             let text = clip(f.repeat.text, 24)
-            if en { say(key, "Echo\nsyndrome", "Said “$text” ${times(f.repeat.n)}.", "That is ${whole(f.repeat.n, f.n)}% of everything.",
+            if en { say(key, "Echo\nsyndrome", "Said “$text” ${times(f.repeat.n)}.", "That is ${whole(f.repeat.n, f.n)}% of the sample.",
                 "Describe the change to a friend. Write down what you said. Commit that.") }
-            else { say(key, "메아리 증후군", "“$text”를 ${comma(f.repeat.n)}번 말했습니다.", "전체 커밋의 ${whole(f.repeat.n, f.n)}%입니다.",
+            else { say(key, "메아리 증후군", "“$text”를 ${comma(f.repeat.n)}번 말했습니다.", "검체의 ${whole(f.repeat.n, f.n)}%입니다.",
                 "바꾼 내용을 친구에게 설명하세요. 방금 한 말을 받아 적으세요. 그걸 커밋하세요.") }
         },
         _ =>

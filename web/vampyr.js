@@ -36,7 +36,9 @@ async function prepareShare(picture) {
     post.addEventListener("click", event => share(event, { files, text: `${words.get("text")} ${words.get("url")}` }));
     save.addEventListener("click", event => share(event, { files })); // phones hide downloads
   } else if (navigator.clipboard?.write && window.ClipboardItem) {
-    if (/Mac/.test(navigator.platform)) send.querySelector("kbd").textContent = "⌘V";
+    const how = send.querySelector("p");
+    if (matchMedia("(pointer: coarse)").matches) how.textContent = how.dataset.touch;
+    else if (/Mac/.test(navigator.platform)) send.querySelector("kbd").textContent = "⌘V";
     send.querySelector("a").addEventListener("click", () => setTimeout(() => send.close()));
     send.addEventListener("click", event => { if (event.target === send) send.close(); }); // beside it
     post.addEventListener("click", async event => {
@@ -53,6 +55,8 @@ async function prepareShare(picture) {
 
 class NoSuchPerson extends Error {}
 class LabFull extends Error {}
+/** GitHub counts some requests by the hour, for everybody behind the same address. */
+class HourFull extends LabFull {}
 
 /** How many requests of each kind GitHub still allows, and when it counts anew. */
 const allowed = new Map();
@@ -67,7 +71,7 @@ async function turn(kind, rest) {
       return;
     }
     // A search is allowed again within a minute; other limits can last an hour.
-    if (limit.until - now > 120) throw new LabFull();
+    if (limit.until - now > 120) throw new HourFull();
     rest(Math.ceil(limit.until - now));
     await pause(1000);
   }
@@ -122,6 +126,10 @@ async function drawBlood(lab, login, heard, rest) {
 
 /** Facts stay in this browser for a day, so that changing the language doesn't start a new test. */
 const kept = {
+  /** Throws away everybody's facts that are older than that. */
+  tidy() {
+    try { for (const key of Object.keys(localStorage)) if (key.startsWith("vampyr2:") && !this.get(key.slice(8))) localStorage.removeItem(key); } catch { /* no storage */ }
+  },
   get(login) {
     try {
       const { facts, at } = JSON.parse(localStorage.getItem(`vampyr2:${login}`));
@@ -196,8 +204,11 @@ function vampire(status, login, fill) {
 }
 
 async function report(status) {
-  const login = new URLSearchParams(location.search).get("u")?.trim().replace(/^@/, "");
+  const asked = new URLSearchParams(location.search);
+  // People also paste the address of a profile.
+  const login = asked.get("u")?.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\/+([^/?#]+).*$/i, "$3").replace(/^@/, "");
   if (!login) return location.replace(home);
+  for (const link of document.querySelectorAll(".languages a")) link.search = new URLSearchParams({ u: login });
   const known = status.dataset.known.split(" ").find(name => name.toLowerCase() === login.toLowerCase());
   const site = [location.origin, base, ko];
   const [{ instance }, fill] = await Promise.all([
@@ -211,8 +222,8 @@ async function report(status) {
   const stop = why => reveal(lab.call("trouble_page", why, login, ...site).text());
   if (!lab.isLogin(login)) return stop(0);
 
-  // From a shared link, this is probably somebody else.
-  const shown = location.pathname.startsWith(`${home}is/`) ? 2 : 0;
+  // From a shared link, or right after one's own report, this is probably somebody else.
+  const shown = asked.has("other") || location.pathname.startsWith(`${home}is/`) ? 2 : 0;
   const photo = fetch(`https://avatars.githubusercontent.com/${login}?s=460`, { signal: AbortSignal.timeout(15_000) }).then(r => r.ok ? r.arrayBuffer() : new ArrayBuffer(0)).catch(() => new ArrayBuffer(0));
   let facts = kept.get(login.toLowerCase()), keep = false, page = facts && !known && lab.call("report_page", facts, shown, ...site);
   if (page?.status === 200) await show(page.text());
@@ -223,7 +234,7 @@ async function report(status) {
       else ({ facts, keep } = await drawBlood(lab, login, guest.heard, guest.rest));
     } catch (error) {
       if (error instanceof NoSuchPerson) return stop(0);
-      if (error instanceof LabFull) return stop(3);
+      if (error instanceof LabFull) return stop(error instanceof HourFull ? 4 : 3);
       throw error;
     }
     if (!facts) return stop(1);
@@ -259,12 +270,18 @@ function start() {
 }
 
 start();
+kept.tidy();
 addEventListener("resize", fit);
 const status = document.getElementById("status"), lost = document.querySelector("[data-lost]");
 if (status) {
   report(status).catch(error => {
     console.error(error);
-    status.textContent = status.dataset.broken;
+    const title = document.querySelector(".den h1"), again = document.createElement("a");
+    if (!title) return; // the report is up, only its picture failed
+    again.href = home;
+    again.textContent = status.dataset.again;
+    title.textContent = status.dataset.fang;
+    status.replaceChildren(status.dataset.broken, " ", again);
   });
 } else if (lost) {
   // GitHub Pages shows this page for every unknown address, so /name works too.

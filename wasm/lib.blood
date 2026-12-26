@@ -27,7 +27,7 @@ priv fn patients_of(b: [u8]) -> vampyr.Patients {
     std.json.decode(text_of(b)) catch { std.json.Bad { .. } => vampyr.Patients { blood: [], others: [] } }
 }
 
-priv fn status_of(t: vampyr.Trouble) -> u64 { if t == .Busy { 503 } else { 404 } }
+priv fn status_of(t: vampyr.Trouble) -> u64 { if t == .Busy || t == .Limit { 503 } else { 404 } }
 
 /// 200 when `login` can be a GitHub username.
 @export("check_login")
@@ -129,10 +129,10 @@ pub fn kinds(mut out: [u8]) -> u64 {
     give(200, std.json.encode(names), mut out)
 }
 
-/// `why`: 0 for no such person, 1 for no commits, 2 for no such page, anything else for a busy lab.
+/// `why`: 0 for no such person, 1 for no commits, 2 for no such page, 4 for a used up hourly limit, anything else for a busy lab.
 @export("trouble_page")
 pub fn trouble_page(why: u32, login: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
-    let t = match why { 0 => vampyr.Trouble.NoSuchPerson, 1 => vampyr.Trouble.NoCommits, 2 => vampyr.Trouble.NoSuchPage, _ => vampyr.Trouble.Busy }
+    let t = match why { 0 => vampyr.Trouble.NoSuchPerson, 1 => vampyr.Trouble.NoCommits, 2 => vampyr.Trouble.NoSuchPage, 4 => vampyr.Trouble.Limit, _ => vampyr.Trouble.Busy }
     give(status_of(t), vampyr.trouble_page(site(origin, base, ko), t, text_of(login)), mut out)
 }
 

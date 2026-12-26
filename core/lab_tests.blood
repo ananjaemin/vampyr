@@ -1,7 +1,7 @@
 namespace vampyr
 
 priv fn person(repos: str) -> str {
-    let out = r##"{"data":{"user":{"id":"U1","login":"Drac","contributionsCollection":{"startedAt":"2025-12-26T00:00:00Z","endedAt":"2026-12-26T00:00:00Z","commitContributionsByRepository":["##
+    let out = r##"{"data":{"user":{"id":"U1","login":"Drac","contributionsCollection":{"startedAt":"2025-12-27T00:00:00Z","endedAt":"2026-12-27T00:00:00Z","commitContributionsByRepository":["##
     out.push(repos)
     out.push("]}}}}\n")
     out
@@ -37,6 +37,7 @@ test "words stand alone" {
     assert find_word("fixed", "fix").is_none() && find_word("", "fix").is_none() && find_word("🐛fix", "fix").is_some()
     assert first_word("ugh, sorry", ["sorry", "ugh"]) == .Some("ugh")
     assert is_one_word("twk") && !is_one_word("two words") && !is_one_word("")
+    assert is_one_word("修复") && is_one_word("수정") && is_one_word("naïveté") && !is_one_word("修复登录页面的错误") && !is_one_word("バグを修正") && !is_one_word("แก้ไขข้อผิดพลาด")
 }
 
 test "numbers and text" {
@@ -158,7 +159,7 @@ test "a search makes the same facts as the other way" {
     ]
     let repos = hits(1, ["{\"full_name\":\"d/a\",\"language\":\"C\"}", "{\"full_name\":\"d/b\",\"language\":null}"])
     let f = read_facts(search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(4, list)}$repos")? ?? "")?
-    assert f.login == "Drac" && f.n == 2 && f.night == 1 && f.merges == 1 && f.fixes == 1 && f.gap == 2 && !f.cut && f.repeat.text == "fix it" && f.blood_type == "C−"
+    assert f.login == "Drac" && f.n == 2 && f.night == 1 && f.merges == 1 && f.fixes == 1 && f.gap == 1 && !f.cut && f.repeat.text == "fix it" && f.blood_type == "C−"
     assert search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(0, [])}")? == .None
 }
 
@@ -171,12 +172,12 @@ priv fn graph(days: [(str, u64)]) -> str {
 test "the contribution graph replaces the counts by day and nothing else" {
     let today = day_of("2026-12-26")?
     let f = facts_of([commit("1", "2026-05-01T03:00:00Z", "fix", 1), commit("2", "2026-11-01T12:00:00Z", "a b", 1)])?
-    assert f.gap == 184 && !f.graph && f.all == 2
+    assert f.gap == 183 && iso(f.since) == "2025-12-27" && iso(f.until) == "2026-12-26" && !f.graph && f.all == 2
     // A Friday, a Saturday, a Monday, and a day more than a year ago.
     let days = graph([("2025-12-21", 9), ("2026-05-01", 1), ("2026-05-02", 30), ("2026-05-03", 0), ("2026-05-04", 5)])
     let g = read_facts(graph_facts_json(std.json.encode(f), "drac", today, days)? ?? "")?
     assert g.graph && g.all == 36 && g.n == 2 && g.night == 1 && g.fixes == 1 && g.login == "Drac"
-    assert g.busy == 30 && iso(g.busy_day) == "2026-05-02" && g.weekend == 30 && g.streak == 2 && g.gap == 2 && g.active == 3 && g.off == 362
+    assert g.busy == 30 && iso(g.busy_day) == "2026-05-02" && g.weekend == 30 && g.streak == 2 && g.gap == 1 && g.active == 3 && g.off == 362
     // An empty graph changes nothing, and nonsense is refused.
     assert !read_facts(graph_facts_json(std.json.encode(f), "drac", today, graph([]))? ?? "")?.graph
     assert (try graph_facts_json("", "drac", today, "<html>")) is .Err(.BadAnswer { .. })
@@ -220,6 +221,9 @@ test "a shared link shows the diagnosis before it is opened" {
     let asked = report_page(p, examine(f.clone(), .En), .Asked)
     assert asked.contains("url=https%3a%2f%2fx.test%2fv%2fis%2fanemic%2f%3fu%3dDrac") && asked.contains("drank%20my%20GitHub")
     assert report_page(p, examine(f.clone(), .En), .Shared).contains("drank%20Drac%e2%80%99s%20GitHub")
+    // Changing the language keeps it somebody else's.
+    assert report_page(p, examine(f.clone(), .En), .Shared).contains("href=\"/v/ko/is/anemic/?u=Drac\"")
+    assert trouble_page(p, .Busy, "Drac").contains("href=\"/v/ko/report/?u=Drac\"")
     assert report_page(p, examine(f, .En), .Filed).contains("url=https%3a%2f%2fx.test%2fv%2fDrac%2f")
     let page = waiting_page(p, Patients { blood: [], others: [] }, kind_named("open-wound"))
     assert page.contains("https://x.test/v/is/open-wound.png") && page.contains("Diagnosis: Open wound") && !page.contains("og:url")

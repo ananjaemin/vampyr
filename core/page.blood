@@ -132,9 +132,10 @@ priv fn put_result(mut o: std.bytes.Bytes, l: Lang, r: Result, kind: str) {
 }
 
 /// The form that starts a test.
-priv fn put_form(mut o: std.bytes.Bytes, p: Site, label: str, value: str) {
+/// With `other`, the name is probably not the visitor's own.
+priv fn put_form(mut o: std.bytes.Bytes, p: Site, label: str, value: str, other: bool) {
     let l = p.lang
-    o.push_str("<form class=\"draw\" action=\"${p.link("/report/")}\" method=\"get\">\n<label for=\"u\">$label</label>\n<span class=\"field\"><span aria-hidden=\"true\">@</span><input id=\"u\" name=\"u\" value=\"${esc(value)}\" required maxlength=\"40\" autocapitalize=\"none\" autocomplete=\"off\" autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\"></span>\n")
+    o.push_str("<form class=\"draw\" action=\"${p.link("/report/")}\" method=\"get\">\n<label for=\"u\">$label</label>\n<span class=\"field\"><span aria-hidden=\"true\">@</span><input id=\"u\" name=\"u\" value=\"${esc(value)}\" required maxlength=\"200\" autocapitalize=\"none\" autocomplete=\"off\" autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\"></span>\n${if other { "<input type=\"hidden\" name=\"other\" value=\"1\">\n" } else { "" }}")
     o.push_str("<button type=\"submit\" data-busy=\"${l.pick("Drawing blood…", "피 뽑는 중…")}\">${l.pick("Draw blood", "피 뽑기")}</button>\n</form>\n")
 }
 
@@ -172,7 +173,9 @@ pub fn report_page(p: Site, r: Report, shown: Shown) -> str {
     let l = p.lang
     let f = r.facts
     let d = r.diagnosis
-    let path = if filed { "/${f.login}/" } else { "/report/?u=${f.login}" }
+    // The link shows the diagnosis before anybody opens it. The picture has the rest.
+    let shared = if filed { "/${f.login}/" } else { "/is/${kind_of(f).slug}/?u=${f.login}" }
+    let path = if shown == .Asked { "/report/?u=${f.login}" } else { shared.clone() }
     let name = d.title.replace("\n", " ")
     let o = std.bytes.Bytes.with_capacity(96_000)
     put_head(mut o, p, "$name · @${f.login}", "${d.lead} ${d.summary}", path, if filed { "${path}card.png" } else { "/card.png" }, false)
@@ -186,14 +189,12 @@ pub fn report_page(p: Site, r: Report, shown: Shown) -> str {
     o.push_str("<p class=\"summary\"><strong>${esc(d.lead)}</strong> ${esc(d.summary)}</p>\n</section>\n")
     put_hours(mut o, l, f)
     o.push_str("</div>\n</div>\n")
-    // The link shows the diagnosis before anybody opens it. The picture has the rest.
-    let shared = if filed { path.clone() } else { "/is/${kind_of(f).slug}/?u=${f.login}" }
     let post = "https://x.com/intent/post?text=${query_value(post_text(l, r, shown))}&amp;url=${query_value("${p.origin}${p.link(shared)}")}"
     let card = if filed { p.file("${path}card.png") } else { "" }
     let (src, href) = if filed { (" src=\"$card\"", " href=\"$card\"") } else { ("", "") }
     o.push_str("<div class=\"share\">\n<img class=\"card\" width=\"1200\" height=\"630\" alt=\"${l.pick("The picture for your post", "글에 붙일 그림")}\"$src>\n<div class=\"act\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\" data-share=\"${l.pick("Share", "공유하기")}\">${l.pick("Post to X", "X에 올리기")}</a>\n<a class=\"save\"$href download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a></div>\n</div>\n")
     // X takes no pictures from other sites, so this comes before it opens.
-    o.push_str("<dialog class=\"send\" aria-labelledby=\"send\">\n<img width=\"1200\" height=\"630\" alt=\"\"$src>\n<h2 id=\"send\">${l.pick("Picture copied", "그림을 복사했습니다")}</h2>\n<p>${l.pick("X won’t attach it by itself. Click into the post and press <kbd>Ctrl+V</kbd>.", "X에는 자동으로 붙지 않습니다. 글쓰기 창을 누르고 <kbd>Ctrl+V</kbd>를 누르세요.")}</p>\n<form method=\"dialog\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\">${l.pick("Open X", "X 열기")}</a>\n<button>${l.pick("Close", "닫기")}</button></form>\n</dialog>\n")
+    o.push_str("<dialog class=\"send\" aria-labelledby=\"send\">\n<img width=\"1200\" height=\"630\" alt=\"\"$src>\n<h2 id=\"send\">${l.pick("Picture copied", "그림을 복사했습니다")}</h2>\n<p data-touch=\"${l.pick("X won’t attach it by itself. Touch and hold inside the post, then choose Paste.", "X에는 자동으로 붙지 않습니다. 글쓰기 창을 길게 누르고 붙여넣기를 고르세요.")}\">${l.pick("X won’t attach it by itself. Click into the post and press <kbd>Ctrl+V</kbd>.", "X에는 자동으로 붙지 않습니다. 글쓰기 창을 누르고 <kbd>Ctrl+V</kbd>를 누르세요.")}</p>\n<form method=\"dialog\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\">${l.pick("Open X", "X 열기")}</a>\n<button>${l.pick("Close", "닫기")}</button></form>\n</dialog>\n")
     o.push_str("<section class=\"bench\" aria-labelledby=\"results-heading\">\n<h2 id=\"results-heading\">${l.pick("Results", "결과")}</h2>\n<div class=\"abnormal\">\n<div>\n")
     put_result(mut o, l, r.main, if d.healthy { "critical healthy" } else { "critical" })
     o.push_str("</div>\n<div class=\"result-group high\">\n")
@@ -201,14 +202,16 @@ pub fn report_page(p: Site, r: Report, shown: Shown) -> str {
     o.push_str("</div>\n</div>\n<div class=\"after-results\">\n<div class=\"result-group normal\">\n")
     for x in r.normal { put_result(mut o, l, x, "normal") }
     o.push_str("</div>\n<section class=\"prescription\" aria-labelledby=\"rx-heading\">\n<h2 id=\"rx-heading\">${l.pick("Prescription", "처방")}</h2>\n<p>${esc(d.rx)}</p>\n</section>\n</div>\n<div class=\"next\">\n")
-    put_form(mut o, p, l.pick("Who’s next?", "다음은 누구?"), "")
+    put_form(mut o, p, l.pick("Who’s next?", "다음은 누구?"), "", shown == .Asked)
     o.push_str("</div>\n</section>\n")
     let (from, to) = (month_name(f.since, l), month_name(f.until, l))
     let when = if from == to { from.clone() } else { l.pick("$from to $to", "$from부터 ${to}까지") }
     let cut = if f.cut { l.pick(" Only ${comma(f.n)} of about ${comma(f.total)} commits were counted.", " 커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개만 셌습니다.") } else { "" }
     let days = if !f.graph { "" } else { l.pick("Counts by day come from the GitHub contribution graph. Private work is in there only if ${f.login} shows it: a vampire can’t enter uninvited. ", "날짜별 수치는 GitHub 잔디에서 셌습니다. 비공개 활동은 ${f.login}님이 프로필에 보이게 켜 두었을 때만 들어갑니다. 뱀파이어는 초대 없이 못 들어갑니다. ") }
-    let rest = if f.n == 0 { "" } else if f.graph { l.pick("Times and messages come from public commits on default branches, $when.$cut ", "시각과 메시지는 $when 기본 브랜치에 올라간 공개 커밋에서 셌습니다.$cut ") }
-        else { l.pick("Counts come from public GitHub commits on default branches, $when.$cut ", "$when 기본 브랜치에 올라간 공개 GitHub 커밋을 셌습니다.$cut ") }
+    // Everybody else is found through the public search, which picks repositories another way.
+    let where = if filed { l.pick("the default branches of up to $MAX_REPOS repositories, the busiest ones", "가장 활발한 저장소 최대 ${MAX_REPOS}곳의 기본 브랜치") } else { l.pick("default branches", "기본 브랜치") }
+    let rest = if f.n == 0 { "" } else if f.graph { l.pick("Times and messages come from public commits on $where, $when.$cut ", "시각과 메시지는 $when ${where}에 올라간 공개 커밋에서 셌습니다.$cut ") }
+        else { l.pick("Counts come from public GitHub commits on $where, $when.$cut ", "$when ${where}에 올라간 공개 GitHub 커밋을 셌습니다.$cut ") }
     o.push_str("<footer><p>$days$rest${l.pick("Normal ranges are made up. This is a joke, not medical advice.", "정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n</article>\n")
     done(move o)
 }
@@ -229,10 +232,10 @@ pub fn sample_hours() -> Vec<u64> {
 
 /// The tube with a form on its label, and sample cells in it.
 priv fn put_plain(mut o: std.bytes.Bytes, p: Site, title: str, lead: str, value: str) {
-    put_tube(mut o, p, "/")
+    put_tube(mut o, p, if value.is_empty() { "/" } else { "/report/?u=$value" })
     put_title(mut o, title)
     o.push_str("<p class=\"summary\">${esc(lead)}</p>\n")
-    put_form(mut o, p, p.lang.pick("GitHub username", "GitHub 아이디"), value)
+    put_form(mut o, p, p.lang.pick("GitHub username", "GitHub 아이디"), value, false)
     o.push_str("</section>\n<div class=\"hours\" aria-hidden=\"true\">\n")
     o.push_str(CELLS)
     o.push_str("<ol class=\"hour-list\">\n")
@@ -288,7 +291,7 @@ pub fn waiting_page(p: Site, patients: Patients, kind: Option<Kind>) -> str {
         put_head(mut o, p, l.pick("A GitHub blood test", "GitHub 피검사"), l.pick("Open it to see the diagnosis.", "열면 진단이 나옵니다."), "/report/", "/card.png", false)
     }
     o.push_str("<div class=\"den\">\n")
-    put_languages(mut o, p, "/report/")
+    put_languages(mut o, p, if kind is .Some(k) { "/is/${k.slug}/" } else { "/report/" })
     o.push_str("<div class=\"vampire\" data-mood=\"wait\" data-face=\"tipsy\">\n")
     put_vampire_back(mut o)
     o.push_str("\n<div class=\"prey\"><img alt=\"\"><img alt=\"\"></div>\n")
@@ -301,7 +304,9 @@ pub fn waiting_page(p: Site, patients: Patients, kind: Option<Kind>) -> str {
         ("count", l.pick("{n} of {total} commits down.", "커밋 {total}개 중 {n}개를 마셨습니다.")),
         ("resting", l.pick("Digesting", "소화 중")),
         ("rest", l.pick("GitHub asked us to drink slower. Back in {s} s.", "GitHub이 천천히 마시라고 합니다. {s}초 뒤에 이어 마십니다.")),
-        ("broken", l.pick("A fang broke. Reload the page to try again.", "송곳니가 부러졌습니다. 페이지를 새로 고쳐 주세요.")),
+        ("broken", l.pick("Something went wrong here, not with you.", "검사 쪽에 문제가 생겼습니다.")),
+        ("fang", l.pick("A fang broke", "송곳니 부러짐")),
+        ("again", l.pick("Start over", "처음부터 다시")),
     ]
     for (key, text) in words { o.push_str(" data-$key=\"$text\"") }
     o.push_str("></p>\n<noscript><p>${l.pick("The test runs in your browser, so it needs JavaScript.", "검사가 브라우저 안에서 돌아가므로 JavaScript가 필요합니다.")}</p></noscript>\n</div>\n<footer class=\"front\"><p>${written(l)}</p></footer>\n")
@@ -309,7 +314,11 @@ pub fn waiting_page(p: Site, patients: Patients, kind: Option<Kind>) -> str {
 }
 
 @derive(Copy, Eq)
-pub enum Trouble { NoSuchPerson, NoCommits, Busy, NoSuchPage }
+pub enum Trouble {
+    NoSuchPerson, NoCommits, NoSuchPage, Busy,
+    /// The visitor's address has asked GitHub too much this hour.
+    Limit,
+}
 
 /// A page for when there is no report. `login` goes back into the form.
 pub fn trouble_page(p: Site, why: Trouble, login: str) -> str {
@@ -317,9 +326,10 @@ pub fn trouble_page(p: Site, why: Trouble, login: str) -> str {
     let who = if is_login(login) { "@$login" } else { l.pick("that name", "그 이름") }
     let (title, lead) = match why {
         .NoSuchPerson => (l.pick("No match", "없는 환자"), l.pick("GitHub has no person called $who.", "GitHub에 ${who}라는 사람이 없습니다.")),
-        .NoCommits => (l.pick("No pulse", "맥박 없음"), l.pick("Nothing public from $who in the past year. Private work counts once the GitHub profile shows it: a vampire can’t enter uninvited.", "$who의 지난 1년 공개 활동이 없습니다. 비공개 활동은 GitHub 프로필에 보이게 켜 두어야 셉니다. 뱀파이어는 초대 없이 못 들어갑니다.")),
+        .NoCommits => (l.pick("No pulse", "맥박 없음"), l.pick("Nothing public from $who in the past year. Private work counts once the profile shows it. Organizations have no blood.", "$who의 지난 1년 공개 활동이 없습니다. 비공개 활동은 프로필에 보이게 켜 두어야 셉니다. 조직 계정에는 피가 없습니다.")),
         .NoSuchPage => (l.pick("Wrong\nroom", "잘못 온 방"), l.pick("There is no patient in here.", "여기에는 환자가 없습니다.")),
         .Busy => (l.pick("Lab is full", "검사실 만원"), l.pick("GitHub didn’t answer in time. Try again in a few minutes.", "GitHub이 제때 답하지 않았습니다. 몇 분 뒤에 다시 시도해 주세요.")),
+        .Limit => (l.pick("Lab is full", "검사실 만원"), l.pick("GitHub allows a network only so many tests an hour, and yours has had them all. Come back in an hour.", "GitHub이 한 네트워크에 허용하는 시간당 검사 횟수를 다 썼습니다. 한 시간 뒤에 다시 오세요.")),
     }
     let o = std.bytes.Bytes.with_capacity(48_000)
     put_head(mut o, p, "${title.replace("\n", " ")} · vampyr", lead, "/", "/card.png", false)

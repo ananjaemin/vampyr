@@ -18,12 +18,12 @@ The site is written in [Blood](https://github.com/anomalyco/blood). So is [the v
 
 ## Diagnoses
 
-There are twelve. Whichever rule is furthest over its line wins. The lines are made up, and so are the normal ranges.
+There are twelve. Whichever rule is furthest over its line wins, and a line has to be crossed, not just reached. The lines are made up, and so are the normal ranges.
 
 <table>
 <tr>
 <td width="33%"><img src="https://ananjaemin.github.io/vampyr/is/vampire.png" alt="Vampire"><br>20% of commits between midnight and 6 am</td>
-<td width="33%"><img src="https://ananjaemin.github.io/vampyr/is/cyborg.png" alt="Cyborg"><br>60 contributions on an average working day</td>
+<td width="33%"><img src="https://ananjaemin.github.io/vampyr/is/cyborg.png" alt="Cyborg"><br>A racing pulse of 60 or more on an average working day</td>
 <td width="33%"><img src="https://ananjaemin.github.io/vampyr/is/open-wound.png" alt="Open wound"><br>A third of commits fix something</td>
 </tr>
 <tr>
@@ -34,7 +34,7 @@ There are twelve. Whichever rule is furthest over its line wins. The lines are m
 <tr>
 <td><img src="https://ananjaemin.github.io/vampyr/is/universal-recipient.png" alt="Universal recipient"><br>40% of commits are merges</td>
 <td><img src="https://ananjaemin.github.io/vampyr/is/speechless.png" alt="Speechless"><br>20% of messages are one word</td>
-<td><img src="https://ananjaemin.github.io/vampyr/is/echo-syndrome.png" alt="Echo syndrome"><br>8% of commits have the same message</td>
+<td><img src="https://ananjaemin.github.io/vampyr/is/echo-syndrome.png" alt="Echo syndrome"><br>8% of commits have the same message, ten at least</td>
 </tr>
 <tr>
 <td><img src="https://ananjaemin.github.io/vampyr/is/undead.png" alt="Undead"><br>Nothing for 70 days, and then back</td>
@@ -66,15 +66,15 @@ Blood decides what to ask GitHub, reads the answers, counts, diagnoses, writes t
 **What it can't do**
 
 - GitHub allows each visitor 10 searches a minute. After that the vampire waits.
-- Above 800 commits, hours and messages come from the newest 800. The people on the front page are tested during the build with a token, which reaches further back.
-- When [github-contributions-api](https://github.com/grubersjoe/github-contributions-api) is away, everything comes from public commits. GitHub lets no other site read the graph itself.
+- Above 800 commits, hours and messages come from the newest 800. The people on the front page are tested during the build with a token. That reaches all of the year, but only in the 14 repositories they commit to most, so some of their counts are too low.
+- When [github-contributions-api](https://github.com/grubersjoe/github-contributions-api) is away, everything comes from public commits, and the lines for days are lower. GitHub lets no other site read the graph itself.
 - A shared link shows the diagnosis but not the person, since without a server there is one page for each diagnosis. The picture with the photo and the numbers goes along with the post instead.
 
-The username goes to GitHub and to github-contributions-api. Results stay in the visitor's browser for a day.
+The username goes to GitHub and to github-contributions-api. Results stay in the visitor's browser, and the first visit after a day throws them away.
 
 ## Run it
 
-Needs Blood 0.0.23 and Node 24, and on macOS `brew install llvm lld`.
+Needs [Blood](https://github.com/anomalyco/blood) 0.0.23 on the `PATH` (it installs to `~/.blood/bin`), Node 24, and LLVM: `brew install llvm lld` on macOS, `apt install clang lld` on Linux.
 
 ```sh
 blood pkg fetch
@@ -96,7 +96,11 @@ node web/serve.mjs   # http://localhost:8080/vampyr/
 <details>
 <summary><b>Linking fails on macOS with "unknown architecture"</b></summary><br>
 
-Your command line tools are older than their SDK. Point `SDKROOT` at the one in Xcode.
+Your command line tools are older than their SDK. Use the one in Xcode:
+
+```sh
+export SDKROOT="$(DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-path)"
+```
 
 </details>
 

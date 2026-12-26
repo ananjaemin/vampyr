@@ -50,11 +50,10 @@ There is no server. A visitor's browser asks for everything, and Blood compiled 
 ```mermaid
 flowchart LR
     you(["@you"]) --> js["Browser<br>fetches and animates"]
+    js <-->|answers in, pages out| blood["vampyr.wasm<br>written in Blood"]
     js <-->|commits, languages| gh["GitHub's public search"]
     js <-->|contribution graph| days["github-contributions-api"]
-    js <-->|answers in, pages out| blood["vampyr.wasm<br>written in Blood"]
-    blood --> report["The report"]
-    blood --> card["The picture to post"]
+    blood --> out["The report, and<br>the picture to post"]
 ```
 
 Blood decides what to ask GitHub, reads the answers, counts, diagnoses, writes the HTML and draws the picture, down to decoding the profile photo and encoding the PNG. JavaScript only fetches and moves things around the page.

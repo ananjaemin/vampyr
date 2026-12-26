@@ -321,8 +321,8 @@ priv fn report(b: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodsho
     let u = back((b - RX) / 0.45) * (if b > RX { 1.0 } else { 0.0 })
     let zoom = mix(1.0 + 0.012 * l, 2.6 + 0.02 * (b - RX), u)
     // The prescription's middle on the page, and where that goes.
-    let (px, py): (f32, f32) = (424.0, 577.0)
-    let xf = bloodshot.gpu.LayerTransform { sx: zoom, sy: zoom, tx: mix(CX - CX * zoom, CX - px * zoom, u), ty: mix(0.0, H * 0.45 - py * zoom, u) }
+    let (px, py): (f32, f32) = (424.0, 623.0)
+    let xf = bloodshot.gpu.LayerTransform { sx: zoom, sy: zoom, tx: mix(CX - CX * zoom, CX - px * zoom, u), ty: mix(0.0, H * 0.57 - py * zoom, u) }
     stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: xf.tx + slide * 2.0, ..xf })
     stage.image(slot("report-empty"), page, ui.clamp01(l / 0.12))
     stage.layer_end(v)

@@ -1,5 +1,6 @@
 // The page's script. At /report/ it asks GitHub about a person and lets the Blood code in
-// vampyr.wasm turn the answers into the page. Nothing is sent anywhere but to api.github.com.
+// vampyr.wasm turn the answers into the page. The username goes to api.github.com, and to a public
+// service that reads the contribution graph, because GitHub lets no other site read that.
 import { Lab, inTurn, join, today } from "./blood.js";
 
 const base = new URL(".", import.meta.url).pathname.slice(0, -1);
@@ -71,9 +72,15 @@ async function ask(path, rest) {
   throw new LabFull();
 }
 
+/** How much `login` did on each day, or null when the service is away. */
+async function graphOf(login) {
+  const answer = await fetch(`https://github-contributions-api.jogruber.de/v4/${login}?y=last`, { signal: AbortSignal.timeout(10_000), referrerPolicy: "no-referrer" }).catch(() => null);
+  return answer?.ok ? new Uint8Array(await answer.arrayBuffer().catch(() => new ArrayBuffer(0))) : null;
+}
+
 /** The facts about `login`. `heard(n, total)` hears how many commits have come in. */
 async function drawBlood(lab, login, heard, rest) {
-  const day = today(), answers = [];
+  const day = today(), answers = [], graph = graphOf(login);
   let got = 0, total = 0;
   for (let step = 0; step < 4; step++) {
     const asked = lab.call("search_paths", login, day, step, join(answers));
@@ -87,18 +94,20 @@ async function drawBlood(lab, login, heard, rest) {
   }
   const { status, text } = lab.call("measure_search", login, day, join(answers));
   if (status !== 200 && status !== 404) throw new LabFull();
-  return status === 200 ? text() : null;
+  const facts = status === 200 ? text() : "", days = await graph, both = days && lab.call("add_graph", facts, login, day, days);
+  // Without the graph the test still works, from public commits alone, but isn't worth keeping.
+  return both?.status === 200 ? { facts: both.text(), keep: true } : { facts: facts || null, keep: both?.status === 404 };
 }
 
 /** Facts stay in this browser for a day, so that changing the language doesn't start a new test. */
 const kept = {
   get(login) {
     try {
-      const { facts, at } = JSON.parse(localStorage.getItem(`vampyr:${login}`));
+      const { facts, at } = JSON.parse(localStorage.getItem(`vampyr2:${login}`));
       return Date.now() - at < 864e5 ? facts : null;
     } catch { return null; }
   },
-  put(login, facts) { try { localStorage.setItem(`vampyr:${login}`, JSON.stringify({ facts, at: Date.now() })); } catch { /* private window */ } },
+  put(login, facts) { try { localStorage.setItem(`vampyr2:${login}`, JSON.stringify({ facts, at: Date.now() })); } catch { /* private window */ } },
 };
 
 /** The drop in the browser's tab fills up as commits come in. */
@@ -181,12 +190,13 @@ async function report(status) {
   const stop = why => reveal(lab.call("trouble_page", why, login, ...site).text());
   if (!lab.isLogin(login)) return stop(0);
 
-  let facts = kept.get(login.toLowerCase()), page = facts && !known && lab.call("report_page", facts, 0, ...site);
+  let facts = kept.get(login.toLowerCase()), keep = false, page = facts && !known && lab.call("report_page", facts, 0, ...site);
   if (page?.status === 200) await show(page.text());
   else {
     const guest = vampire(status, login, fill);
     try {
-      facts = known ? await (await fetch(`${base}/${known}/facts.json`)).text() : await drawBlood(lab, login, guest.heard, guest.rest);
+      if (known) facts = await (await fetch(`${base}/${known}/facts.json`)).text();
+      else ({ facts, keep } = await drawBlood(lab, login, guest.heard, guest.rest));
     } catch (error) {
       if (error instanceof NoSuchPerson) return stop(0);
       if (error instanceof LabFull) return stop(3);
@@ -198,7 +208,7 @@ async function report(status) {
     const said = lab.call("tasting", facts, ko);
     if (said.status !== 200) return stop(3);
     await guest.savor(said.text());
-    if (!known) kept.put(login.toLowerCase(), facts);
+    if (keep) kept.put(login.toLowerCase(), facts);
     await reveal(lab.call("report_page", facts, known ? 1 : 0, ...site).text());
     if (known) {
       history.replaceState(null, "", `${home}${known}/`);

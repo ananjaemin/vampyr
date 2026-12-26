@@ -14,8 +14,9 @@ priv fn Site.link_in(p: Site, path: str, l: Lang) -> str { "${esc(p.base)}${l.pi
 priv fn Site.file(p: Site, path: str) -> str { "${esc(p.base)}$path" }
 
 /// GitHub Pages can't send headers, so this says what the page may load. The browser runs
-/// WebAssembly and asks GitHub itself.
-priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
+/// WebAssembly and asks GitHub itself, and a public service for the contribution graph: GitHub
+/// doesn't let other sites read that.
+priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com https://github-contributions-api.jogruber.de; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
 
 priv fn put_head(mut o: std.bytes.Bytes, p: Site, title: str, about: str, path: str, image: str, listed: bool) {
     let (t, a) = (esc(title), esc(about))
@@ -81,9 +82,10 @@ pub fn cells_for(n: u64, each: u64) -> u64 { if n == 0 { 0 } else { std.num.max(
 
 priv fn put_hours(mut o: std.bytes.Bytes, l: Lang, f: Facts) {
     let each = per_cell(f)
-    let cell = if each == 1 { l.pick("Each cell is one commit.", "세포 하나가 커밋 하나입니다.") }
-        else { l.pick("Each cell is about $each commits.", "세포 하나가 커밋 약 ${each}개입니다.") }
-    o.push_str("<figure class=\"hours\" aria-labelledby=\"hours-heading\" aria-describedby=\"hours-note\">\n<figcaption><h2 id=\"hours-heading\">${l.pick("When the blood flows", "피가 도는 시간")}</h2>\n<p id=\"hours-note\">$cell ${l.pick("Dark cells: midnight to 6 am.", "짙은 세포는 자정부터 새벽 6시까지입니다.")}</p></figcaption>\n")
+    let cell = if f.n == 0 { l.pick("No public commits, so nobody knows.", "공개 커밋이 없어서 아무도 모릅니다.") }
+        else if each == 1 { l.pick("Each cell is one public commit.", "세포 하나가 공개 커밋 하나입니다.") }
+        else { l.pick("Each cell is about $each public commits.", "세포 하나가 공개 커밋 약 ${each}개입니다.") }
+    o.push_str("<figure class=\"hours\" aria-labelledby=\"hours-heading\" aria-describedby=\"hours-note\">\n<figcaption><h2 id=\"hours-heading\">${l.pick("When the blood flows", "피가 도는 시간")}</h2>\n<p id=\"hours-note\">$cell${if f.n == 0 { "" } else { l.pick(" Dark cells: midnight to 6 am.", " 짙은 세포는 자정부터 새벽 6시까지입니다.") }}</p></figcaption>\n")
     o.push_str(CELLS)
     o.push_str("<ol class=\"hour-list\" role=\"list\">\n")
     for h in 0..24 {
@@ -161,7 +163,8 @@ pub fn report_page(p: Site, r: Report, filed: bool) -> str {
     put_head(mut o, p, "$name · @${f.login}", "${d.lead} ${d.summary}", path, if filed { "${path}card.png" } else { "/card.png" }, false)
     o.push_str("<article aria-labelledby=\"diagnosis\">\n")
     put_tube(mut o, p, path)
-    let specimen = if f.cut { l.pick("${comma(f.n)} of ~${comma(f.total)} commits", "커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개") }
+    let specimen = if f.graph { l.pick(things(f, f.all), "활동 ${comma(f.all)}개") }
+        else if f.cut { l.pick("${comma(f.n)} of ~${comma(f.total)} commits", "커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개") }
         else { l.pick("${comma(f.n)} public ${if f.n == 1 { "commit" } else { "commits" }}", "공개 커밋 ${comma(f.n)}개") }
     o.push_str("<dl class=\"specimen\"><div><dt>${l.pick("Patient", "환자")}</dt><dd>@${f.login}</dd></div><div><dt>${l.pick("Specimen", "검체")}</dt><dd>$specimen</dd></div><div><dt>${l.pick("Blood type", "혈액형")}</dt><dd>${esc(f.blood_type)}</dd></div></dl>\n<p class=\"diagnosis-label\">${l.pick("Diagnosis", "진단")}</p>\n")
     put_title(mut o, d.title)
@@ -180,7 +183,10 @@ pub fn report_page(p: Site, r: Report, filed: bool) -> str {
     let (from, to) = (month_name(f.since, l), month_name(f.until, l))
     let when = if from == to { from.clone() } else { l.pick("$from to $to", "$from부터 ${to}까지") }
     let cut = if f.cut { l.pick(" Only ${comma(f.n)} of about ${comma(f.total)} commits were counted.", " 커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개만 셌습니다.") } else { "" }
-    o.push_str("<footer><p>${l.pick("Counts come from public GitHub commits on default branches, $when.$cut Normal ranges are made up. This is a joke, not medical advice.", "$when 기본 브랜치에 올라간 공개 GitHub 커밋을 셌습니다.$cut 정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n</article>\n")
+    let days = if !f.graph { "" } else { l.pick("Counts by day come from the GitHub contribution graph. Private work is in there only if ${f.login} shows it: a vampire can’t enter uninvited. ", "날짜별 수치는 GitHub 잔디에서 셌습니다. 비공개 활동은 ${f.login}님이 프로필에 보이게 켜 두었을 때만 들어갑니다. 뱀파이어는 초대 없이 못 들어갑니다. ") }
+    let rest = if f.n == 0 { "" } else if f.graph { l.pick("Times and messages come from public commits on default branches, $when.$cut ", "시각과 메시지는 $when 기본 브랜치에 올라간 공개 커밋에서 셌습니다.$cut ") }
+        else { l.pick("Counts come from public GitHub commits on default branches, $when.$cut ", "$when 기본 브랜치에 올라간 공개 GitHub 커밋을 셌습니다.$cut ") }
+    o.push_str("<footer><p>$days$rest${l.pick("Normal ranges are made up. This is a joke, not medical advice.", "정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n</article>\n")
     done(move o)
 }
 
@@ -235,11 +241,11 @@ pub fn home_page(p: Site, patients: Patients) -> str {
     put_head(mut o, p, l.pick("vampyr: a blood test for your GitHub", "vampyr: GitHub 피검사"),
         l.pick("Enter a GitHub username. Get a diagnosis.", "GitHub 아이디를 넣으면 진단이 나옵니다."), "/", "/card.png", true)
     put_plain(mut o, p, l.pick("Give blood", "피검사"),
-        l.pick("A diagnosis from your last year of public commits.", "지난 1년의 공개 커밋으로 진단해 드립니다."), "")
+        l.pick("A diagnosis from your last year on GitHub.", "지난 1년의 GitHub 활동으로 진단해 드립니다."), "")
     o.push_str("<div class=\"racks\">\n")
     put_vials(mut o, p, l.pick("Blood contributors", "Blood 기여자"), patients.blood)
     put_vials(mut o, p, l.pick("Also tested", "다른 환자들"), patients.others)
-    o.push_str("</div>\n<footer class=\"front\"><p>${l.pick("Reads public data only, and you don’t sign in. Normal ranges are made up. This is a joke, not medical advice.", "공개 데이터만 읽고 로그인하지 않습니다. 정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n")
+    o.push_str("</div>\n<footer class=\"front\"><p>${l.pick("Reads public data only, and you don’t sign in. The username goes to GitHub and to <a href=\"https://github.com/grubersjoe/github-contributions-api\">github-contributions-api</a>, which reads the contribution graph. Normal ranges are made up. This is a joke, not medical advice.", "공개 데이터만 읽고 로그인하지 않습니다. 입력한 아이디는 GitHub과, 잔디를 읽어 주는 <a href=\"https://github.com/grubersjoe/github-contributions-api\">github-contributions-api</a>로 전달됩니다. 정상 범위는 지어낸 값입니다. 농담이며 의학적 조언이 아닙니다.")} ${written(l)}</p></footer>\n")
     done(move o)
 }
 
@@ -277,7 +283,7 @@ pub fn trouble_page(p: Site, why: Trouble, login: str) -> str {
     let who = if is_login(login) { "@$login" } else { l.pick("that name", "그 이름") }
     let (title, lead) = match why {
         .NoSuchPerson => (l.pick("No match", "없는 환자"), l.pick("GitHub has no person called $who.", "GitHub에 ${who}라는 사람이 없습니다.")),
-        .NoCommits => (l.pick("No pulse", "맥박 없음"), l.pick("$who has no public commits from the past year. Private ones don’t show up here.", "$who의 지난 1년 공개 커밋이 없습니다. 비공개 커밋은 여기에 나오지 않습니다.")),
+        .NoCommits => (l.pick("No pulse", "맥박 없음"), l.pick("Nothing public from $who in the past year. Private work counts once the GitHub profile shows it: a vampire can’t enter uninvited.", "$who의 지난 1년 공개 활동이 없습니다. 비공개 활동은 GitHub 프로필에 보이게 켜 두어야 셉니다. 뱀파이어는 초대 없이 못 들어갑니다.")),
         .NoSuchPage => (l.pick("Wrong\nroom", "잘못 온 방"), l.pick("There is no patient in here.", "여기에는 환자가 없습니다.")),
         .Busy => (l.pick("Lab is full", "검사실 만원"), l.pick("GitHub didn’t answer in time. Try again in a few minutes.", "GitHub이 제때 답하지 않았습니다. 몇 분 뒤에 다시 시도해 주세요.")),
     }

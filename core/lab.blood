@@ -14,8 +14,15 @@ pub fn search_facts_json(login: str, today: i64, answers: [u8]) -> Option<str> f
     .Some(std.json.encode(f))
 }
 
+/// Facts with the contribution graph in them. `facts` is empty for somebody without public commits.
+pub fn graph_facts_json(facts: str, login: str, today: i64, graph: str) -> Option<str> fails { Refusal } {
+    let known: Option<Facts> = if facts.is_empty() { .None } else { .Some(read_facts(facts)?) }
+    let .Some(f) = with_graph(known, login, today, graph)? else { return .None }
+    .Some(std.json.encode(f))
+}
+
 pub fn read_facts(facts: str) -> Facts fails { Refusal } {
     let f: Facts = std.json.decode(facts) catch { e => fail .BadAnswer { why: "$e" } }
-    if f.hours.len() != 24 || f.n == 0 || f.active == 0 { fail .BadAnswer { why: "facts" } }
+    if f.hours.len() != 24 || f.all == 0 || f.active == 0 { fail .BadAnswer { why: "facts" } }
     f
 }

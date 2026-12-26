@@ -83,6 +83,13 @@ pub fn measure_search(login: [u8], today: u32, answers: [u8], mut out: [u8]) -> 
     give_facts(try vampyr.search_facts_json(text_of(login), today.to_i64(), answers), mut out)
 }
 
+/// Puts the contribution graph into the facts, which are empty for somebody without public commits.
+/// `graph` is `{"contributions": [{"date": "2026-12-26", "count": 3}]}`.
+@export("add_graph")
+pub fn add_graph(facts: [u8], login: [u8], today: u32, graph: [u8], mut out: [u8]) -> u64 {
+    give_facts(try vampyr.graph_facts_json(text_of(facts), text_of(login), today.to_i64(), text_of(graph)), mut out)
+}
+
 /// `filed` is 1 when the site has this report as a file.
 @export("report_page")
 pub fn report_page(facts: [u8], filed: u32, origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {

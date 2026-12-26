@@ -64,42 +64,50 @@ priv fn times(n: u64) -> str { if n == 1 { "1 time" } else { "${comma(n)} times"
 
 priv fn commits(n: u64) -> str { if n == 1 { "1 commit" } else { "${comma(n)} commits" } }
 
-/// Whether the counted commits reach back a year. The public search stops earlier for busy people.
-priv fn whole_year(f: Facts) -> bool { f.until - f.since >= 364 }
+/// What the counts by day are of.
+priv fn things(f: Facts, n: u64) -> str {
+    if !f.graph { commits(n) } else if n == 1 { "1 contribution" } else { "${comma(n)} contributions" }
+}
+priv fn thing(f: Facts, l: Lang) -> str { l.pick(if f.graph { "contribution" } else { "commit" }, if f.graph { "활동" } else { "커밋" }) }
+
+/// Whether the days reach back a year. The public search stops earlier for busy people.
+priv fn whole_year(f: Facts) -> bool { f.graph || f.until - f.since >= 364 }
 
 /// Every result this person's counts give, in the order they were taken.
 pub fn results(f: Facts, l: Lang) -> Vec<Result> {
     let out: Vec<Result> = []
-    out.push(result(l, .Merges, tenths(f.merges, f.n), 0, 15, .Percent, l.pick("Foreign cells", "외부 세포"),
-        if f.merges == 0 { l.pick("No merge commits found", "머지 커밋 없음") }
-        else { l.pick("${commits(f.merges)} ${if f.merges == 1 { "merges" } else { "merge" }} other branches", "다른 브랜치를 합친 커밋 ${comma(f.merges)}개") }))
-    let words = ""
-    for w in f.words { if !words.is_empty() { words.push(", ") }; words.push(quoted(l, w)) }
-    out.push(result(l, .OneWord, tenths(f.one_word, f.n), 0, 5, .Percent, l.pick("One-word messages", "한 단어 메시지"),
-        if words.is_empty() { l.pick("None found", "없음") } else { words }))
-    if f.repeat.n > 0 {
-        let text = clip(f.repeat.text, 60)
-        out.push(result(l, .Repeat, f.repeat.n, 0, 10, .Times, l.pick("Repetition", "반복 증상"),
-            l.pick("Times the message was just “$text”", "메시지가 “$text”뿐인 커밋")))
+    if f.n > 0 {
+        out.push(result(l, .Merges, tenths(f.merges, f.n), 0, 15, .Percent, l.pick("Foreign cells", "외부 세포"),
+            if f.merges == 0 { l.pick("No merge commits found", "머지 커밋 없음") }
+            else { l.pick("${commits(f.merges)} ${if f.merges == 1 { "merges" } else { "merge" }} other branches", "다른 브랜치를 합친 커밋 ${comma(f.merges)}개") }))
+        let words = ""
+        for w in f.words { if !words.is_empty() { words.push(", ") }; words.push(quoted(l, w)) }
+        out.push(result(l, .OneWord, tenths(f.one_word, f.n), 0, 5, .Percent, l.pick("One-word messages", "한 단어 메시지"),
+            if words.is_empty() { l.pick("None found", "없음") } else { words }))
+        if f.repeat.n > 0 {
+            let text = clip(f.repeat.text, 60)
+            out.push(result(l, .Repeat, f.repeat.n, 0, 10, .Times, l.pick("Repetition", "반복 증상"),
+                l.pick("Times the message was just “$text”", "메시지가 “$text”뿐인 커밋")))
+        }
     }
     out.push(result(l, .Busy, f.busy, 1, 20, .Commits, l.pick("Peak pressure", "최고 혈압"),
-        l.pick("Commits on ${day_name(f.busy_day, l)}", "${day_name(f.busy_day, l)} 하루 커밋")))
-    out.push(result(l, .Streak, f.streak, 1, 14, .Days, l.pick("Longest streak", "최장 연속 커밋"),
+        l.pick("${if f.graph { "Contributions" } else { "Commits" }} on ${day_name(f.busy_day, l)}", "${day_name(f.busy_day, l)} 하루 ${thing(f, l)}")))
+    out.push(result(l, .Streak, f.streak, 1, 14, .Days, l.pick("Longest streak", "최장 연속 활동"),
         l.pick("In a row, no day off", "하루도 안 쉰 기간")))
     if whole_year(f) {
         out.push(result(l, .Off, f.off, 100, 250, .Days, l.pick("Rest", "휴식"),
-            l.pick("Days without a public commit this year", "1년 동안 공개 커밋이 없던 날")))
+            l.pick("Days without a ${if f.graph { "" } else { "public " }}${thing(f, l)} this year", "1년 동안 ${if f.graph { "" } else { "공개 " }}${thing(f, l)}이 없던 날")))
     }
     let night = tenths(f.night, f.n)
-    out.push(result(l, .Night, night, 0, 5, .Percent, l.pick("Night activity", "야행성"),
+    if f.n > 0 { out.push(result(l, .Night, night, 0, 5, .Percent, l.pick("Night activity", "야행성"),
         if night > 50 { l.pick("Commits from midnight to 6 am", "자정부터 새벽 6시까지의 커밋") }
-        else { l.pick("Sleeps at night. Suspicious", "밤에 잠. 수상함") }))
-    out.push(result(l, .Weekend, tenths(f.weekend, f.n), 10, 25, .Percent, l.pick("Weekend activity", "주말 활동"),
-        l.pick("Commits on Saturday and Sunday", "토요일과 일요일의 커밋")))
+        else { l.pick("Sleeps at night. Suspicious", "밤에 잠. 수상함") })) }
+    out.push(result(l, .Weekend, tenths(f.weekend, f.all), 10, 25, .Percent, l.pick("Weekend activity", "주말 활동"),
+        l.pick("${if f.graph { "Contributions" } else { "Commits" }} on Saturday and Sunday", "토요일과 일요일의 ${thing(f, l)}")))
     let fix = tenths(f.fixes, f.n)
-    out.push(result(l, .Fixes, fix, 10, 20, .Percent, l.pick("“Fix” commits", "“fix” 커밋"),
+    if f.n > 0 { out.push(result(l, .Fixes, fix, 10, 20, .Percent, l.pick("“Fix” commits", "“fix” 커밋"),
         if fix >= 100 && fix <= 200 { l.pick("Breaks things at a healthy rate", "건강한 속도로 고장 내는 중") }
-        else { l.pick("${commits(f.fixes)} ${if f.fixes == 1 { "fixes" } else { "fix" }} something", "뭔가를 고친 커밋 ${comma(f.fixes)}개") }))
+        else { l.pick("${commits(f.fixes)} ${if f.fixes == 1 { "fixes" } else { "fix" }} something", "뭔가를 고친 커밋 ${comma(f.fixes)}개") })) }
     if f.prayers > 0 {
         out.push(result(l, .Prayer, f.prayers, 0, 0, .Times, l.pick("Prayer", "기도 수치"), "“${clip(f.prayer, 52)}”"))
     }
@@ -114,37 +122,44 @@ pub fn results(f: Facts, l: Lang) -> Vec<Result> {
 priv fn special(f: Facts, l: Lang, key: Key) -> Option<Result> {
     match key {
         .Gap => .Some(result(l, .Gap, f.gap, 0, 30, .Days, l.pick("Vital signs", "생체 신호"),
-            l.pick("Longest gap between public commits", "공개 커밋이 끊긴 가장 긴 기간"))),
+            l.pick("Longest gap between ${if f.graph { "" } else { "public " }}${thing(f, l)}s", "${if f.graph { "" } else { "공개 " }}${thing(f, l)}이 끊긴 가장 긴 기간"))),
         .Volume => .Some(volume(f, l)),
         _ => .None,
     }
 }
 
 priv fn volume(f: Facts, l: Lang) -> Result {
-    result(l, .Volume, f.n, 100, 1000, .Commits, l.pick("Red cell count", "적혈구 수"),
-        l.pick("Public commits in the whole year", "1년 동안의 공개 커밋"))
+    result(l, .Volume, f.all, 100, 1000, .Commits, l.pick("Red cell count", "적혈구 수"),
+        l.pick("${if f.graph { "Contributions" } else { "Public commits" }} in the whole year", "1년 동안의 ${if f.graph { "" } else { "공개 " }}${thing(f, l)}"))
 }
 
-/// Commits per working day above which the patient is probably not working alone.
-priv const MACHINE_PACE: f64 = 30.0
+/// Where the counts by day stop being normal. A graph has more in it than public commits, so its lines are further out.
+priv struct Lines { pace: f64, busy: f64, gap: f64, streak: f64, machine: f64 }
+priv const COMMIT_LINES: Lines = Lines { pace: 12.0, busy: 220.0, gap: 60.0, streak: 60.0, machine: 30.0 }
+priv const GRAPH_LINES: Lines = Lines { pace: 36.0, busy: 500.0, gap: 70.0, streak: 80.0, machine: 60.0 }
 
-priv fn is_machine(f: Facts) -> bool { f.n.to_f64() / f.active.to_f64() >= MACHINE_PACE }
+priv fn lines(f: Facts) -> Lines { if f.graph { GRAPH_LINES } else { COMMIT_LINES } }
+
+/// Whether the patient does so much in a working day that they are probably not working alone.
+priv fn is_machine(f: Facts) -> bool { f.all.to_f64() / f.active.to_f64() >= lines(f).machine }
 
 /// The rule that is furthest over its line wins. Below 1 nothing is wrong. The lines are set so
 /// that well-known developers spread over all the diagnoses, and some come out healthy.
 priv fn cause(f: Facts) -> Option<Key> {
-    let n = f.n.to_f64()
+    // Without public commits nothing is known about times and messages, and those counts are all 0.
+    let (n, all) = (std.num.max(f.n, 1).to_f64(), f.all.to_f64())
+    let line = lines(f)
     let rules: [(Key, f64); 10] = [
-        (.Volume, 25.0 / n),
+        (.Volume, 25.0 / all),
         (.Night, f.night.to_f64() / n / 0.20),
         (.Merges, f.merges.to_f64() / n / 0.40),
         (.OneWord, f.one_word.to_f64() / n / 0.20),
-        (.Busy, std.num.max(n / f.active.to_f64() / 12.0, f.busy.to_f64() / 220.0)),
+        (.Busy, std.num.max(all / f.active.to_f64() / line.pace, f.busy.to_f64() / line.busy)),
         // Two days in seven are 28.6%, so this is more than chance.
-        (.Weekend, f.weekend.to_f64() / n / 0.31),
+        (.Weekend, f.weekend.to_f64() / all / 0.31),
         (.Fixes, f.fixes.to_f64() / n / 0.33),
-        (.Gap, f.gap.to_f64() / 60.0),
-        (.Streak, f.streak.to_f64() / 60.0),
+        (.Gap, f.gap.to_f64() / line.gap),
+        (.Streak, f.streak.to_f64() / line.streak),
         (.Repeat, if f.repeat.n < 10 { 0.0 } else { f.repeat.n.to_f64() / n / 0.08 }),
     ]
     let best: Option<Key> = .None
@@ -197,23 +212,23 @@ pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
                 "커밋마다 두 단어씩, 하루 두 번 복용하세요. 의사에게 “$first”라고 말해 보세요.") }
         },
         .Busy => {
-            let pace = (f.n * 2 + f.active) / (f.active * 2)
+            let pace = (f.all * 2 + f.active) / (f.active * 2)
             let text = clip(f.repeat.text, 40)
             if is_machine(f) {
-                return if en { say(key, "Cyborg", "${commits(f.busy)} in one day.", "The average working day has $pace. We found oil in the sample.",
+                return if en { say(key, "Cyborg", "${things(f, f.busy)} in one day.", "The average working day has $pace. We found oil in the sample.",
                     "Unplug at night. Change the oil every 10,000 commits. Let a human read one of them.") }
-                else { say(key, "사이보그", "하루에 커밋 ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다. 검체에서 기름이 나왔습니다.",
+                else { say(key, "사이보그", "하루에 ${thing(f, l)} ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다. 검체에서 기름이 나왔습니다.",
                     "밤에는 전원을 끄세요. 커밋 10,000개마다 오일을 가세요. 하나쯤은 사람이 읽게 하세요.") }
             }
-            if en { say(key, "Racing\npulse", "${commits(f.busy)} in one day.", "The average working day has $pace.",
+            if en { say(key, "Racing\npulse", "${things(f, f.busy)} in one day.", "The average working day has $pace.",
                 "Breathe between commits. Squash before bed.${if text.is_empty() { "" } else { " After the next “$text”, step away from the keyboard." }}") }
-            else { say(key, "맥박 폭주", "하루에 커밋 ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다.",
+            else { say(key, "맥박 폭주", "하루에 ${thing(f, l)} ${comma(f.busy)}개를 했습니다.", "일한 날의 평균은 ${pace}개입니다.",
                 "커밋 사이에 숨을 쉬세요. 자기 전에 스쿼시하세요.${if text.is_empty() { "" } else { " 다음 “$text” 커밋 뒤에는 키보드에서 떨어지세요." }}") }
         },
         .Weekend =>
-            if en { say(key, "Moonlighter", "${whole(f.weekend, f.n)}% of commits land on a weekend.", "Weekdays are for recovering.",
+            if en { say(key, "Moonlighter", "${whole(f.weekend, f.all)}% of ${thing(f, l)}s land on a weekend.", "Weekdays are for recovering.",
                 "Tell Monday you exist. Do not mention this test at work.") }
-            else { say(key, "주말 인간", "커밋의 ${whole(f.weekend, f.n)}%가 주말에 나옵니다.", "평일은 회복 기간입니다.",
+            else { say(key, "주말 인간", "${thing(f, l)}의 ${whole(f.weekend, f.all)}%가 주말에 나옵니다.", "평일은 회복 기간입니다.",
                 "월요일에게도 존재를 알리세요. 회사에는 이 검사 이야기를 하지 마세요.") },
         .Fixes =>
             if en { say(key, "Open\nwound", "${whole(f.fixes, f.n)}% of commits fix something.", "${commits(f.fixes)} later, it is still bleeding.",
@@ -221,9 +236,9 @@ pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
             else { say(key, "벌어진 상처", "커밋의 ${whole(f.fixes, f.n)}%가 뭔가를 고칩니다.", "${comma(f.fixes)}번 고쳤지만 아직 피가 납니다.",
                 "환부에 테스트를 바르세요. 배포 전마다 붕대를 갈아 주세요.") },
         .Gap =>
-            if en { say(key, "Undead", "No sign of life for ${comma(f.gap)} days.", "Rose on ${day_name(f.back, l)} and committed again.",
+            if en { say(key, "Undead", "No sign of life for ${comma(f.gap)} days.", "Rose again on ${day_name(f.back, l)}.",
                 "Do not bury yet. Keep a laptop near the coffin.") }
-            else { say(key, "언데드", "${comma(f.gap)}일 동안 생체 신호가 없었습니다.", "${day_name(f.back, l)}에 되살아나 다시 커밋했습니다.",
+            else { say(key, "언데드", "${comma(f.gap)}일 동안 생체 신호가 없었습니다.", "${day_name(f.back, l)}에 되살아났습니다.",
                 "아직 묻지 마세요. 관 옆에 노트북을 두세요.") },
         .Streak =>
             if en { say(key, "Won’t\nclot", "${comma(f.streak)} days without stopping.", "Only ${comma(f.off)} days off ${if whole_year(f) { "all year" } else { "since ${month_name(f.since, l)}" }}.",
@@ -238,10 +253,10 @@ pub fn diagnose(f: Facts, l: Lang) -> Diagnosis {
                 "바꾼 내용을 친구에게 설명하세요. 방금 한 말을 받아 적으세요. 그걸 커밋하세요.") }
         },
         _ =>
-            if en { say(.Volume, "Anemic", "${commits(f.n)} in a whole year.", "We needed a second needle to find a sample.",
-                "One small commit a day, with food. Private repositories do not show up in this test.") }
-            else { say(.Volume, "빈혈", "1년 동안 커밋이 ${comma(f.n)}개입니다.", "바늘을 두 번 찔러서야 검체를 찾았습니다.",
-                "작은 커밋을 하루 한 번, 식후에 복용하세요. 비공개 저장소는 이 검사에 나오지 않습니다.") },
+            if en { say(.Volume, "Anemic", "${things(f, f.all)} in a whole year.", "We needed a second needle to find a sample.",
+                "One small commit a day, with food. Private work counts once your GitHub profile shows it: a vampire can’t enter uninvited.") }
+            else { say(.Volume, "빈혈", "1년 동안 ${thing(f, l)}이 ${comma(f.all)}개입니다.", "바늘을 두 번 찔러서야 검체를 찾았습니다.",
+                "작은 커밋을 하루 한 번, 식후에 복용하세요. 비공개 활동은 GitHub 프로필에 보이게 켜 두어야 셉니다. 뱀파이어는 초대 없이 못 들어갑니다.") },
     }
 }
 

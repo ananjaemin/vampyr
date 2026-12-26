@@ -23,10 +23,14 @@ pub struct Facts {
     /// The most used one-word messages, two at most.
     pub words: Vec<Said>
     pub repeat: Said
+    /// The counts by day below, and `weekend`, are of the contribution graph. Without it they are of the commits.
+    pub graph: bool
+    /// All contributions, or `n`.
+    pub all: u64
     pub busy_day: i64
     pub busy: u64
     pub streak: u64
-    /// The most days between two commits, and the day it ended.
+    /// The most days between two active days, and the day it ended.
     pub gap: u64
     pub back: i64
     pub active: u64
@@ -78,10 +82,14 @@ priv fn blood_type(s: Sample) -> str {
 /// `.None` when there is no commit to look at.
 pub fn measure(s: Sample) -> Option<Facts> {
     if s.commits.is_empty() { return .None }
+    .Some(count(s))
+}
+
+priv fn count(s: Sample) -> Facts {
     let f = Facts {
         login: s.login.clone(), since: s.since, until: s.until, cut: s.cut, total: s.total, n: s.commits.len(),
         hours: Vec.filled(24, 0u64), night: 0, weekend: 0, merges: 0, fixes: 0, one_word: 0, words: [],
-        repeat: Said { text: "", n: 0 }, busy_day: 0, busy: 0, streak: 1, gap: 0, back: 0, active: 0, off: 0,
+        repeat: Said { text: "", n: 0 }, graph: false, all: s.commits.len(), busy_day: 0, busy: 0, streak: 1, gap: 0, back: 0, active: 0, off: 0,
         prayers: 0, prayer: "", regrets: 0, regret: "", blood_type: blood_type(s),
     }
     let said: Map<str, u64> = Map.new()
@@ -91,7 +99,6 @@ pub fn measure(s: Sample) -> Option<Facts> {
     for c in s.commits {
         f.hours[c.hour] += 1
         if c.hour < 6 { f.night += 1 }
-        if is_weekend(c.day) { f.weekend += 1 }
         if first_word(c.message, ["fix", "fixes", "fixed"]) is .Some(_) { f.fixes += 1 }
         if is_one_word(c.message) { f.one_word += 1; bump(mut words, c.message) }
         let today = per_day.lookup(c.day) ?? 0
@@ -112,10 +119,21 @@ pub fn measure(s: Sample) -> Option<Facts> {
     for t in top(said, 1) { f.repeat = Said { text: t.text.clone(), n: t.n } }
     for t in top(regrets, 1) { f.regret = t.text.clone() }
 
+    count_days(mut f, per_day, std.num.min((s.until - s.since + 1).to_u64(), 365))
+    f
+}
+
+/// Everything that only needs to know how much happened on each day.
+priv fn count_days(mut f: Facts, per_day: Map<i64, u64>, span: u64) {
+    f.weekend = 0
+    f.busy = 0
+    f.streak = 1
+    f.gap = 0
     let days: Vec<i64> = []
     for day in per_day.keys_view() {
         let n = per_day.lookup(day) ?? 0
         if n > f.busy { f.busy = n; f.busy_day = day }
+        if is_weekend(day) { f.weekend += n }
         days.push(day)
     }
     days.sort()
@@ -127,7 +145,30 @@ pub fn measure(s: Sample) -> Option<Facts> {
         if apart > f.gap { f.gap = apart; f.back = days[i] }
     }
     f.active = days.len()
-    let span = std.num.min((s.until - s.since + 1).to_u64(), 365)
     f.off = span - std.num.min(f.active, span)
+}
+
+@derive(std.Json) priv struct GraphDay { date: str, count: u64 }
+@derive(std.Json) priv struct Graph { contributions: Vec<GraphDay> }
+
+/// Puts the contribution graph into the facts. It has the counts of private work, when the person
+/// shows those on their profile, but no times and no messages. `facts` is `.None` for somebody
+/// without public commits, and so is the result when the graph is empty too.
+pub fn with_graph(facts: Option<Facts>, login: str, today: i64, graph: str) -> Option<Facts> fails { Refusal } {
+    let g: Graph = std.json.decode(graph) catch { e => fail .BadAnswer { why: "$e" } }
+    let per_day: Map<i64, u64> = Map.new()
+    let all: u64 = 0
+    for d in g.contributions {
+        let day = day_of(d.date) catch { _ => continue }
+        // The graph starts on a Sunday, so it is up to a week longer than a year.
+        if d.count == 0 || day < today - 364 || day > today { continue }
+        per_day.insert(day, d.count)
+        all += d.count
+    }
+    if all == 0 { return facts.clone() }
+    let f = facts.clone() ?? count(Sample { login: login.clone(), since: today - 364, until: today, repos: [], commits: [], total: 0, cut: false })
+    f.graph = true
+    f.all = all
+    count_days(mut f, per_day, 365)
     .Some(f)
 }

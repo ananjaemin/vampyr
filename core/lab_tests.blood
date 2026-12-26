@@ -162,6 +162,38 @@ test "a search makes the same facts as the other way" {
     assert search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(0, [])}")? == .None
 }
 
+priv fn graph(days: [(str, u64)]) -> str {
+    let list: Vec<str> = []
+    for (date, n) in days { list.push("{\"date\":\"$date\",\"count\":$n,\"level\":1}") }
+    "{\"total\":{\"lastYear\":1},\"contributions\":[${std.text.join(list, ",")}]}"
+}
+
+test "the contribution graph replaces the counts by day and nothing else" {
+    let today = day_of("2026-12-26")?
+    let f = facts_of([commit("1", "2026-05-01T03:00:00Z", "fix", 1), commit("2", "2026-11-01T12:00:00Z", "a b", 1)])?
+    assert f.gap == 184 && !f.graph && f.all == 2
+    // A Friday, a Saturday, a Monday, and a day more than a year ago.
+    let days = graph([("2025-12-21", 9), ("2026-05-01", 1), ("2026-05-02", 30), ("2026-05-03", 0), ("2026-05-04", 5)])
+    let g = read_facts(graph_facts_json(std.json.encode(f), "drac", today, days)? ?? "")?
+    assert g.graph && g.all == 36 && g.n == 2 && g.night == 1 && g.fixes == 1 && g.login == "Drac"
+    assert g.busy == 30 && iso(g.busy_day) == "2026-05-02" && g.weekend == 30 && g.streak == 2 && g.gap == 2 && g.active == 3 && g.off == 362
+    // An empty graph changes nothing, and nonsense is refused.
+    assert !read_facts(graph_facts_json(std.json.encode(f), "drac", today, graph([]))? ?? "")?.graph
+    assert (try graph_facts_json("", "drac", today, "<html>")) is .Err(.BadAnswer { .. })
+}
+
+test "private work alone makes a report" {
+    let today = day_of("2026-12-26")?
+    assert graph_facts_json("", "drac", today, graph([("2026-05-01", 0)]))? == .None
+    let f = read_facts(graph_facts_json("", "drac", today, graph([("2026-05-04", 40), ("2026-05-05", 40)]))? ?? "")?
+    assert f.n == 0 && f.all == 80 && f.login == "drac"
+    let r = examine(f.clone(), .En)
+    for x in r.odd { assert x.key != .Night && x.key != .Fixes && x.key != .Merges }
+    let html = report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, false)
+    assert html.contains("80 contributions") && html.contains("No public commits") && !html.contains("NaN")
+    assert tasting(f, .En).contains("No label on the bottle.")
+}
+
 test "a report on part of a year says so" {
     let today = day_of("2026-12-26")?
     let f = read_facts(search_facts_json("drac", today, "$ORGS${hits(0, [])}${hits(5000, [hit("1", "2026-11-30T12:00:00Z", "a b", "d/a", "")])}")? ?? "")?

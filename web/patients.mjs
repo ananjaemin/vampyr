@@ -32,8 +32,12 @@ async function test(login) {
   }
   const { status, text } = lab.call("measure", join(answers));
   if (status !== 200) throw new Error(`${login}: measure gave ${status}`);
-  const facts = JSON.parse(text());
-  console.log(facts.login, facts.n, facts.blood_type, facts.cut ? `of ${facts.total}` : "");
+  const calendar = await ask(JSON.stringify({ query: "query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{weeks{contributionDays{date count:contributionCount}}}}}}", variables: { u: login } }));
+  const { weeks } = JSON.parse(new TextDecoder().decode(calendar)).data.user.contributionsCollection.contributionCalendar;
+  const both = lab.call("add_graph", text(), login, today(), JSON.stringify({ contributions: weeks.flatMap(week => week.contributionDays) }));
+  if (both.status !== 200) throw new Error(`${login}: add_graph gave ${both.status}`);
+  const facts = JSON.parse(both.text());
+  console.log(facts.login, facts.n, facts.all, facts.blood_type, facts.cut ? `of ${facts.total}` : "");
   return facts;
 }
 

@@ -161,7 +161,7 @@ pub fn card_svg(r: vampyr.Report, address: str) -> str {
 pub fn front_card_png(address: str) -> Vec<u8> fails { Undrawable } {
     let f = vampyr.Facts {
         login: "", since: 0, until: 0, cut: false, total: 640, n: 640, hours: vampyr.sample_hours(), night: 0, weekend: 0, merges: 0, fixes: 0, one_word: 0,
-        words: [], repeat: vampyr.Said { text: "", n: 0 }, busy_day: 0, busy: 1, streak: 1, gap: 0, back: 0, active: 1, off: 0,
+        words: [], repeat: vampyr.Said { text: "", n: 0 }, graph: false, all: 640, busy_day: 0, busy: 1, streak: 1, gap: 0, back: 0, active: 1, off: 0,
         prayers: 0, prayer: "", regrets: 0, regret: "", blood_type: "",
     }
     let r = vampyr.examine(move f, .En)

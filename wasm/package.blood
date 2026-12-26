@@ -3,5 +3,5 @@ Package {
     version: "0.1.0"
     caps: []
     deps: [Dep { name: "vampyr", caps: [] }, Dep { name: "vampyr_card", caps: [] }]
-    ffi: Ffi { symbols: ["check_login", "person_request", "first_pages", "more_pages", "measure", "search_paths", "measure_search", "report_page", "tasting", "home_page", "waiting_page", "trouble_page", "card_png", "front_card_png"] }
+    ffi: Ffi { symbols: ["check_login", "person_request", "first_pages", "more_pages", "measure", "search_paths", "measure_search", "add_graph", "report_page", "tasting", "home_page", "waiting_page", "trouble_page", "card_png", "front_card_png"] }
 }

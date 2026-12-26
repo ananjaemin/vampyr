@@ -51,8 +51,8 @@ There is no server. A visitor's browser asks for everything, and Blood compiled 
 flowchart LR
     you(["@you"]) --> js["Browser<br>fetches and animates"]
     js <-->|commits, languages| gh["GitHub's public search"]
-    js <-->|contribution graph| graph["github-contributions-api"]
-    js <-->|bytes in, bytes out| blood["vampyr.wasm<br>written in Blood"]
+    js <-->|contribution graph| days["github-contributions-api"]
+    js <-->|answers in, pages out| blood["vampyr.wasm<br>written in Blood"]
     blood --> report["The report"]
     blood --> card["The picture to post"]
 ```

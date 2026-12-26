@@ -11,7 +11,7 @@ There is no server. The browser asks GitHub's public search itself, without sign
 | Folder | What it does |
 |---|---|
 | `core` | What to ask GitHub, counts, diagnosis, pages, what the vampire says |
-| `card` | The 1200×630 picture and the icons |
+| `card` | The 1200×630 pictures that links show and people post, with the vampire and the person's photo, and the icons |
 | `wasm` | The functions a browser can call |
 | `cli` | Draws the icons |
 | `web` | The page's script and styles, and the build |
@@ -39,6 +39,8 @@ Push to `main`, and in the repository's settings set the source of Pages to "Git
 Streaks, gaps, days off, weekends and the busiest day come from the contribution graph. It has private work in it if the person shows that on their profile: a vampire can't enter uninvited. The graph also counts issues, pull requests and reviews, so reports say "contributions".
 
 Times, messages, merges and languages come from public commits on default branches over the past year, at the committer's local time. It looks in the person's own repositories, those of their public organizations, and those that merged their pull requests. When there are more than 800, only the newest 800 count, and the report says so. The people on the front page are tested during the build with a token, which reaches further back.
+
+A shared link looks like `/is/vampire/?u=name`. There is a page for each diagnosis, because a site without a server can't make a preview for everybody. The picture with the photo and the numbers goes along with the post: a phone passes it to the app, and a computer copies it to be pasted.
 
 Results stay in the visitor's browser for a day. Pictures of people come from GitHub.
 

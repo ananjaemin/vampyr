@@ -105,7 +105,7 @@ test "every hostile message is escaped" {
     let list: Vec<str> = []
     for i in 0..40 { list.push(commit("$i", "2026-05-01T12:00:00Z", if i % 2 == 0 { bad } else { "oops<img/src=x>" }, 1)) }
     for l in [Lang.En, Lang.Ko] {
-        let html = report_page(Site { origin: "https://x.test", base: "/v", lang: l }, examine(facts_of(list)?, l), false)
+        let html = report_page(Site { origin: "https://x.test", base: "/v", lang: l }, examine(facts_of(list)?, l), .Asked)
         assert !html.contains("<script>alert") && !html.contains("<img") && html.contains("&lt;script&gt;")
     }
     let page = trouble_page(Site { origin: "https://x.test", base: "/v", lang: .En }, .NoSuchPerson, "\"><b>")
@@ -189,7 +189,7 @@ test "private work alone makes a report" {
     assert f.n == 0 && f.all == 80 && f.login == "drac"
     let r = examine(f.clone(), .En)
     for x in r.odd { assert x.key != .Night && x.key != .Fixes && x.key != .Merges }
-    let html = report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, false)
+    let html = report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, .Asked)
     assert html.contains("80 contributions") && html.contains("No public commits") && !html.contains("NaN")
     assert tasting(f, .En).contains("No label on the bottle.")
 }
@@ -200,17 +200,60 @@ test "a report on part of a year says so" {
     assert f.cut && f.total == 5000 && iso(f.since) == "2026-11-30" && f.off == 26
     let r = examine(f, .En)
     for x in r.odd { assert x.key != .Off }
-    assert report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, false).contains("Only 1 of about 5,000 commits")
+    assert report_page(Site { origin: "https://x.test", base: "", lang: .En }, r, .Asked).contains("Only 1 of about 5,000 commits")
 }
 
 test "addresses stay inside the site's folder" {
     let p = Site { origin: "https://x.test", base: "/v", lang: .Ko }
     let f = facts_of([commit("1", "2026-05-01T12:00:00Z", "a b", 1)])?
-    let filed = report_page(p, examine(f.clone(), .Ko), true)
+    let filed = report_page(p, examine(f.clone(), .Ko), .Filed)
     assert filed.contains("href=\"/v/Drac/\" lang=\"en\"") && filed.contains("href=\"/v/ko/Drac/\" lang=\"ko\"") && filed.contains("https://x.test/v/Drac/card.png")
     assert filed.contains("action=\"/v/ko/report/\"")
-    let made = report_page(p, examine(f, .Ko), false)
+    let made = report_page(p, examine(f, .Ko), .Asked)
     assert made.contains("href=\"/v/report/?u=Drac\"") && made.contains("https://x.test/v/card.png") && !made.contains("Drac/card.png")
+}
+
+test "a shared link shows the diagnosis before it is opened" {
+    let f = facts_of([commit("1", "2026-05-01T12:00:00Z", "a b", 1)])?
+    assert kind_of(f).slug == "anemic" && kind_named("anemic").is_some() && kind_named("").is_none()
+    let p = Site { origin: "https://x.test", base: "/v", lang: .En }
+    let asked = report_page(p, examine(f.clone(), .En), .Asked)
+    assert asked.contains("url=https%3a%2f%2fx.test%2fv%2fis%2fanemic%2f%3fu%3dDrac") && asked.contains("drank%20my%20GitHub")
+    assert report_page(p, examine(f.clone(), .En), .Shared).contains("drank%20Drac%e2%80%99s%20GitHub")
+    assert report_page(p, examine(f, .En), .Filed).contains("url=https%3a%2f%2fx.test%2fv%2fDrac%2f")
+    let page = waiting_page(p, Patients { blood: [], others: [] }, kind_named("open-wound"))
+    assert page.contains("https://x.test/v/is/open-wound.png") && page.contains("Diagnosis: Open wound") && !page.contains("og:url")
+}
+
+test "every diagnosis is called what its card says" {
+    let f = facts_of([commit("1", "2026-05-01T12:00:00Z", "a b", 1)])?
+    let quiet = f.clone()
+    quiet.graph = true
+    quiet.all = 100
+    quiet.active = 50
+    quiet.busy = 2
+    let all: Vec<Facts> = [f.clone(), quiet.clone()]
+    for i in 0..10 {
+        let g = quiet.clone()
+        if i == 0 { g.night = 1 }
+        if i == 1 { g.merges = 1 }
+        if i == 2 { g.one_word = 1; g.words = [Said { text: "wip", n: 1 }] }
+        if i == 3 { g.all = 9000 }
+        if i == 4 { g.busy = 600 }
+        if i == 5 { g.weekend = 90 }
+        if i == 6 { g.fixes = 1 }
+        if i == 7 { g.gap = 200 }
+        if i == 8 { g.streak = 300 }
+        if i == 9 { g.repeat = Said { text: "x", n: 20 } }
+        all.push(g)
+    }
+    let seen: Set<str> = Set.new()
+    for g in all {
+        let k = kind_of(g)
+        assert k.title == diagnose(g, .En).title && k.title_ko == diagnose(g, .Ko).title.replace("\n", " ")
+        seen.insert(k.slug.clone())
+    }
+    assert seen.len() == KINDS.len()
 }
 
 test "the taste follows the diagnosis" {

@@ -90,12 +90,12 @@ pub fn add_graph(facts: [u8], login: [u8], today: u32, graph: [u8], mut out: [u8
     give_facts(try vampyr.graph_facts_json(text_of(facts), text_of(login), today.to_i64(), text_of(graph)), mut out)
 }
 
-/// `filed` is 1 when the site has this report as a file.
+/// `shown` is 0 for the person who asked, 1 when the site has this report as a file, and 2 from a shared link.
 @export("report_page")
-pub fn report_page(facts: [u8], filed: u32, origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+pub fn report_page(facts: [u8], shown: u32, origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
     let s = site(origin, base, ko)
     match (try vampyr.read_facts(text_of(facts))) {
-        .Ok(f) => give(200, vampyr.report_page(s, vampyr.examine(f, s.lang), filed == 1), mut out),
+        .Ok(f) => give(200, vampyr.report_page(s, vampyr.examine(f, s.lang), match shown { 0 => vampyr.Shown.Asked, 1 => vampyr.Shown.Filed, _ => vampyr.Shown.Shared }), mut out),
         .Err(_) => give(503, "", mut out),
     }
 }
@@ -115,9 +115,18 @@ pub fn home_page(patients: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8
     give(200, vampyr.home_page(site(origin, base, ko), patients_of(patients)), mut out)
 }
 
+/// The page at `/report/`, or with the name of a diagnosis the one at `/is/<kind>/`.
 @export("waiting_page")
-pub fn waiting_page(patients: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
-    give(200, vampyr.waiting_page(site(origin, base, ko), patients_of(patients)), mut out)
+pub fn waiting_page(patients: [u8], kind: [u8], origin: [u8], base: [u8], ko: u32, mut out: [u8]) -> u64 {
+    give(200, vampyr.waiting_page(site(origin, base, ko), patients_of(patients), vampyr.kind_named(text_of(kind))), mut out)
+}
+
+/// The names of all diagnoses as a JSON array.
+@export("kinds")
+pub fn kinds(mut out: [u8]) -> u64 {
+    let names: Vec<str> = []
+    for k in vampyr.KINDS { names.push(k.slug.clone()) }
+    give(200, std.json.encode(names), mut out)
 }
 
 /// `why`: 0 for no such person, 1 for no commits, 2 for no such page, anything else for a busy lab.
@@ -127,17 +136,20 @@ pub fn trouble_page(why: u32, login: [u8], origin: [u8], base: [u8], ko: u32, mu
     give(status_of(t), vampyr.trouble_page(site(origin, base, ko), t, text_of(login)), mut out)
 }
 
-/// The report's picture as PNG. `address` is the site's, without `https://`.
-@export("card_png")
-pub fn card_png(facts: [u8], address: [u8], mut out: [u8]) -> u64 {
-    let .Ok(f) = (try vampyr.read_facts(text_of(facts))) else { return give(503, "", mut out) }
-    match (try vampyr_card.card_png(vampyr.examine(f, .En), text_of(address))) {
-        .Ok(png) => give_bytes(200, png, mut out),
-        .Err(_) => give(500, "", mut out),
-    }
+priv fn give_png(r: Result<Vec<u8>, vampyr_card.Undrawable>, mut out: [u8]) -> u64 {
+    match r { .Ok(png) => give_bytes(200, png, mut out), .Err(_) => give(500, "", mut out) }
 }
 
-@export("front_card_png")
-pub fn front_card_png(address: [u8], mut out: [u8]) -> u64 {
-    match (try vampyr_card.front_card_png(text_of(address))) { .Ok(png) => give_bytes(200, png, mut out), .Err(_) => give(500, "", mut out) }
+/// The report's picture as PNG. `photo` is a JPEG or PNG of the person, or empty.
+/// `address` is the site's, without `https://`.
+@export("card_png")
+pub fn card_png(facts: [u8], photo: [u8], address: [u8], mut out: [u8]) -> u64 {
+    let .Ok(f) = (try vampyr.read_facts(text_of(facts))) else { return give(503, "", mut out) }
+    give_png(try vampyr_card.card_png(vampyr.examine(f, .En), photo, text_of(address)), mut out)
+}
+
+/// The picture for links to a diagnosis, or the front page's when there is none called `kind`.
+@export("kind_card_png")
+pub fn kind_card_png(kind: [u8], address: [u8], mut out: [u8]) -> u64 {
+    give_png(try vampyr_card.kind_card_png(vampyr.kind_named(text_of(kind)), text_of(address)), mut out)
 }

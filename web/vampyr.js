@@ -1,4 +1,4 @@
-// The page's script. At /report/ it asks GitHub about a person and lets the Blood code in
+// The page's script. At /report/ and /is/ it asks GitHub about a person and lets the Blood code in
 // vampyr.wasm turn the answers into the page. The username goes to api.github.com, and to a public
 // service that reads the contribution graph, because GitHub lets no other site read that.
 import { Lab, inTurn, join, today } from "./blood.js";
@@ -18,16 +18,33 @@ function fit() {
   if (wide > room) title.style.fontSize = `${parseFloat(getComputedStyle(title).fontSize) * room / wide * .99}px`;
 }
 
-/** "Save picture" is a plain download. Phones share it instead, since they hide downloads. */
-function prepareSave(link, picture) {
-  if (!link) return;
-  if (picture) link.href = URL.createObjectURL(picture);
-  link.addEventListener("click", async event => {
-    if (!matchMedia("(pointer: coarse)").matches || !navigator.canShare?.({ files: [new File([], "a.png", { type: "image/png" })] })) return;
-    event.preventDefault();
-    const file = new File([picture ?? await (await fetch(link.href)).blob()], link.download, { type: "image/png" });
-    await navigator.share({ files: [file] }).catch(() => {}); // closing the menu is not an error
-  });
+/** Links to the picture of the report, `picture` or else the file that "Save picture" links to.
+ * Phones pass it to an app along with the words. Elsewhere "Post to X" copies it, to be pasted. */
+async function prepareShare(picture) {
+  const save = document.querySelector("a.save"), post = document.querySelector("a.post"), hint = document.querySelector(".share p");
+  if (!save) return;
+  if (picture) save.href = URL.createObjectURL(picture);
+  else picture = await fetch(save.href).then(r => r.ok ? r.blob() : null).catch(() => null);
+  if (!picture) return;
+  const files = [new File([picture], save.download, { type: "image/png" })];
+  const share = async (event, data) => { event.preventDefault(); await navigator.share(data).catch(() => {}); }; // closing the menu is not an error
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) {
+    const words = new URL(post.href).searchParams;
+    post.textContent = post.dataset.share;
+    post.addEventListener("click", event => share(event, { files, text: `${words.get("text")} ${words.get("url")}` }));
+    save.addEventListener("click", event => share(event, { files })); // phones hide downloads
+  } else if (navigator.clipboard?.write && window.ClipboardItem) {
+    hint.classList.add("on");
+    post.addEventListener("click", async event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      // The page has to be in front while it copies, so X opens afterwards.
+      const copied = await navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]).then(() => true, () => false);
+      if (copied) hint.textContent = hint.dataset.done; else hint.classList.remove("on");
+      const page = window.open(post.href, "_blank");
+      if (page) page.opener = null; else location.href = post.href;
+    });
+  }
 }
 
 class NoSuchPerson extends Error {}
@@ -190,7 +207,10 @@ async function report(status) {
   const stop = why => reveal(lab.call("trouble_page", why, login, ...site).text());
   if (!lab.isLogin(login)) return stop(0);
 
-  let facts = kept.get(login.toLowerCase()), keep = false, page = facts && !known && lab.call("report_page", facts, 0, ...site);
+  // From a shared link, this is probably somebody else.
+  const shown = location.pathname.startsWith(`${home}is/`) ? 2 : 0;
+  const photo = fetch(`https://avatars.githubusercontent.com/${login}?s=460`, { signal: AbortSignal.timeout(15_000) }).then(r => r.ok ? r.arrayBuffer() : new ArrayBuffer(0)).catch(() => new ArrayBuffer(0));
+  let facts = kept.get(login.toLowerCase()), keep = false, page = facts && !known && lab.call("report_page", facts, shown, ...site);
   if (page?.status === 200) await show(page.text());
   else {
     const guest = vampire(status, login, fill);
@@ -209,16 +229,17 @@ async function report(status) {
     if (said.status !== 200) return stop(3);
     await guest.savor(said.text());
     if (keep) kept.put(login.toLowerCase(), facts);
-    await reveal(lab.call("report_page", facts, known ? 1 : 0, ...site).text());
+    await reveal(lab.call("report_page", facts, known ? 1 : shown, ...site).text());
     if (known) {
       history.replaceState(null, "", `${home}${known}/`);
-      return prepareSave(document.querySelector("a.save"));
+      return prepareShare();
     }
   }
-  await pause(50); // let the report appear first
-  const card = lab.call("card_png", facts, `${location.host}${base}`), link = document.querySelector("a.save");
-  if (card.status === 200) prepareSave(link, new Blob([card.bytes], { type: "image/png" }));
-  else link.remove();
+  // Drawing the picture would hold up the report while it comes in.
+  const [bytes] = await Promise.all([photo, pause(matchMedia("(prefers-reduced-motion: reduce)").matches ? 50 : 1800)]);
+  const card = lab.call("card_png", facts, new Uint8Array(bytes), `${location.host}${base}`);
+  if (card.status === 200) await prepareShare(new Blob([card.bytes], { type: "image/png" }));
+  else document.querySelector("a.save").remove();
 }
 
 function start() {
@@ -245,4 +266,4 @@ if (status) {
   // GitHub Pages shows this page for every unknown address, so /name works too.
   const [, korean, name] = location.pathname.slice(base.length).match(/^(\/ko)?\/([a-z\d-]{1,39})\/?$/i) ?? [];
   if (name) location.replace(`${base}${korean ?? ""}/report/?u=${name}`);
-} else prepareSave(document.querySelector("a.save"));
+} else prepareShare();

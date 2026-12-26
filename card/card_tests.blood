@@ -21,14 +21,30 @@ test "every diagnosis title has all its letters" {
 
 test "text the font lacks is left out, and markup can't get in" {
     assert wrap("Said “뱀” 3 times.", true, 20000).is_empty()
-    let s = card_svg(report("drac", "Echo\nsyndrome", "Said “</g><image>” 30 times."), "x.test")
+    let s = back_svg(Words { face: "hungry", who: "@drac", title: "Echo\nsyndrome", lead: "Said “</g><image>” 30 times.", more: "", mark: "?", address: "x.test" })
     assert !s.contains("<image>") && !s.contains("Said")
 }
 
 test "a card is a PNG of the right size" {
-    let png = card_png(report("a-very-long-username-that-is-39-letters", "Moonlighter", "62% of commits land on a weekend."), "x.test")?
+    let png = card_png(report("a-very-long-username-that-is-39-letters", "Moonlighter", "62% of commits land on a weekend."), [], "x.test")?
     assert png.len() > 10_000 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
     assert png[18] == 4 && png[19] == 176 && png[22] == 2 && png[23] == 118 // 1200 and 630
+}
+
+test "the photo ends up in the circle, without its color" {
+    let red: Vec<u8> = []
+    for _ in 0..800u64 { red.push(255); red.push(0); red.push(0); red.push(255) }
+    let photo = image.png_encode(image.Image { w: 40, h: 20, pixels: red }) catch { _ => fail Undrawable { why: "png" } }
+    let with = image.decode(card_png(report("drac", "Undead", "x"), photo, "x.test")?, image.Caps.default()) catch { _ => fail Undrawable { why: "png" } }
+    let at = (500 * WIDTH + 340) * 4 // below the middle of the picture
+    assert with.pixels[at] == with.pixels[at + 1] && with.pixels[at] == with.pixels[at + 2] && with.pixels[at] < 200
+    // Something that isn't a picture leaves the question mark.
+    assert card_png(report("drac", "Undead", "x"), "<html>", "x.test")? == card_png(report("drac", "Undead", "x"), [], "x.test")?
+}
+
+test "every diagnosis has a card" {
+    for k in vampyr.KINDS { assert kind_card_png(.Some(k.clone()), "x.test")?.len() > 10_000 }
+    assert kind_card_png(.None, "x.test")?.len() > 10_000
 }
 
 test "favicon.ico lists three pictures that are where it says" {

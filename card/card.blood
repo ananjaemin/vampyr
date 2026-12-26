@@ -1,35 +1,21 @@
-/// The 1200×630 picture that a link to a report shows on X and elsewhere. Always in English.
+/// The 1200×630 pictures that links show on X and elsewhere, and that people post. Always in English.
 namespace vampyr_card
 
 pub const WIDTH: u64 = 1200
 pub const HEIGHT: u64 = 630
 
 priv const INK: str = "#14191f"
-priv const SOFT: str = "#46525c"
 priv const BLOOD: str = "#8e0f22"
 
-/// The tube with an empty sticker. `pkg/svg` has no blur, clip or pattern, so this is plain shapes.
-priv const TUBE: str = r##"<defs>
-<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c8d97"/><stop offset=".015" stop-color="#b8c8ce"/><stop offset=".04" stop-color="#e9f1f3"/><stop offset=".077" stop-color="#dae5e9"/><stop offset=".17" stop-color="#c5d3d8"/><stop offset=".4" stop-color="#e1e9ea"/><stop offset=".67" stop-color="#d8e2e6"/><stop offset=".87" stop-color="#b8c9d0"/><stop offset=".963" stop-color="#a3b4bc"/><stop offset="1" stop-color="#8799a3"/></linearGradient>
-<linearGradient id="blood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e0f22"/><stop offset=".45" stop-color="#7a0e21"/><stop offset="1" stop-color="#3f101c"/></linearGradient>
-<linearGradient id="cap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#631024"/><stop offset=".045" stop-color="#9b2032"/><stop offset=".17" stop-color="#c34b57"/><stop offset=".35" stop-color="#b5172f"/><stop offset=".63" stop-color="#9a1429"/><stop offset=".88" stop-color="#711223"/><stop offset="1" stop-color="#480e1b"/></linearGradient>
-<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d4d9da"/><stop offset=".045" stop-color="#e6eaea"/><stop offset=".16" stop-color="#fcfdfd"/><stop offset=".36" stop-color="#fff"/><stop offset=".75" stop-color="#fbfcfc"/><stop offset=".925" stop-color="#ebeeee"/><stop offset="1" stop-color="#c3cccd"/></linearGradient>
-<linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d8d97"/><stop offset="1" stop-color="#cfd8dc"/></linearGradient>
-</defs>
-<rect width="1200" height="630" fill="#cfd8dc"/>
-<path d="M90 560H1200V600H150Q110 596 90 560Z" fill="url(#shade)"/>
-<path d="M110 72H150Q166 50 192 50H1200V572H192Q166 572 150 550H110Z" fill="url(#glass)" stroke="#82939c" stroke-width="1.5"/>
-<path d="M118 470Q150 460 200 462H1200V557H196Q172 557 158 538H118Z" fill="url(#blood)"/>
-<path d="M118 470Q140 452 200 452H1200V462H200Q150 460 118 470Z" fill="#641222"/>
-<path d="M140 463Q165 460 200 461H1200" fill="none" stroke="#d68d91" stroke-opacity=".6" stroke-width="1.6"/>
-<path d="M192 67H1200" stroke="#f6fafb" stroke-opacity=".85" stroke-width="5"/>
-<path d="M850 88H1200" stroke="#fff" stroke-opacity=".5" stroke-width="7"/>
-<path d="M0 34H90Q122 44 122 311T90 588H0Z" fill="url(#cap)" stroke="#681527" stroke-width="1.5"/>
-"##
+/// How the vampire's own grid sits on the card, and the picture he holds.
+priv const SCALE: f64 = 1.1
+priv const ACROSS: f64 = 76.0
+priv const DOWN: f64 = 36.0
+priv const RADIUS: f64 = 148.0
 
-priv const STICKER: str = r##"<path d="M188 71H796Q834 311 796 551H188Q220 311 188 71Z" fill="#495e66" fill-opacity=".3" transform="translate(4 5)"/>
-<path d="M184 68H794Q832 311 794 548H184Q216 311 184 68Z" fill="url(#paper)" stroke="#a2aeb3" stroke-width="1"/>
-"##
+/// Where the words are.
+priv const LEFT: f64 = 716.0
+priv const ROOM: f64 = 440.0
 
 priv fn glyph(c: u32, heavy: bool) -> (u64, str) { if heavy { bold(c) } else { regular(c) } }
 
@@ -81,10 +67,7 @@ priv fn wrap(s: str, heavy: bool, room: u64) -> Vec<str> {
     lines
 }
 
-priv const LEFT: f64 = 238.0
-priv const ROOM: f64 = 540.0
-
-/// The largest size up to `most` at which every line fits the sticker.
+/// The largest size up to `most` at which every line fits.
 priv fn fitting(lines: [str], most: f64, tight: u64) -> f64 {
     let size = most
     for s in lines {
@@ -100,81 +83,147 @@ priv fn put_lines(mut o: std.bytes.Bytes, s: str, y: f64, size: f64, heavy: bool
     let at = y
     for i in 0..std.num.min(lines.len(), most) {
         put_text(mut o, lines[i], LEFT, at, size, heavy, 0, color)
-        at += size * 1.28
+        at += size * 1.24
     }
     at
 }
 
-priv fn put_cells(mut o: std.bytes.Bytes, f: vampyr.Facts) {
-    let each = vampyr.per_cell(f)
-    let k = 1.16
-    for h in 0..24 {
-        let night = h < 6
-        let (edge, body, shine) = if night { ("#2d030a", "#5a101c", "#94525b") } else { ("#7c0d1f", "#c02338", "#e58a88") }
-        let left = 842.0 + h.to_f64() * 14.1
-        for i in 0..vampyr.cells_for(f.hours[h], each) {
-            let (x, y) = vampyr.cell_at(i, h)
-            let (cx, cy) = (vampyr.dec(left + x * k), vampyr.dec(456.0 - y * k))
-            o.push_str("<circle cx=\"$cx\" cy=\"$cy\" r=\"3.6\" fill=\"$edge\"/><circle cx=\"$cx\" cy=\"$cy\" r=\"2.7\" fill=\"$body\"/><circle cx=\"$cx\" cy=\"$cy\" r=\"1.1\" fill=\"$shine\"/>")
-        }
-    }
-    for h in [0u64, 6, 12, 18, 23] {
-        let s = "$h"
-        let half = (width_of(s, true, 0) ?? 0).to_f64() * 0.009
-        put_text(mut o, s, 842.0 + h.to_f64() * 14.1 + 7.0 - half, 487.0, 18.0, true, 0, "#f8dcdd")
-    }
+/// `pkg/svg` has no radial gradients.
+priv fn plain(art: str) -> str { art.replace("r=\"26\" fill=\"url(#v-blush)\"", "r=\"19\" fill=\"#d9233f\" fill-opacity=\".3\"").replace("fill=\"url(#v-blush)\"", "fill=\"#d9233f\" fill-opacity=\".3\"") }
+
+priv fn open_svg(mut o: std.bytes.Bytes) {
+    o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$WIDTH\" height=\"$HEIGHT\" viewBox=\"0 0 $WIDTH $HEIGHT\">\n")
 }
 
-/// The card as SVG. `address` is where to get one: people also post the picture without a link.
-pub fn card_svg(r: vampyr.Report, address: str) -> str {
-    let f = r.facts
-    let o = std.bytes.Bytes.with_capacity(300_000)
-    o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$WIDTH\" height=\"$HEIGHT\" viewBox=\"0 0 $WIDTH $HEIGHT\">\n")
-    o.push_str(TUBE)
-    for i in 0..26 {
-        let y = 50 + i * 20
-        o.push_str("<path d=\"M0 ${y}H98\" stroke=\"#481522\" stroke-opacity=\".5\" stroke-width=\"5\"/><path d=\"M0 ${y + 3}H98\" stroke=\"#f3a1a7\" stroke-opacity=\".3\" stroke-width=\"2\"/>\n")
+priv fn on_grid() -> str { "<g transform=\"translate(${vampyr.dec(ACROSS)} ${vampyr.dec(DOWN)}) scale(${vampyr.dec(SCALE)})\">" }
+
+/// Everything a card says. `mark` is written where the photo would be if there is none.
+priv struct Words { face: str, who: str, title: str, lead: str, more: str, mark: str, address: str }
+
+/// The vampire behind the picture, and the words. The colors are those of the video.
+fn back_svg(w: Words) -> str {
+    let o = std.bytes.Bytes.with_capacity(120_000)
+    open_svg(mut o)
+    let ground = match w.face { "fizzy" | "tipsy" => BLOOD, "bitter" | "stuffed" => "#efc3c4", "wired" | "chipped" | "moved" => "#f6f3ef", _ => "#cfd8dc" }
+    let (loud, ink) = if ground == BLOOD { ("#ffffff", "#ffffff") } else { (BLOOD, INK) }
+    o.push_str("<rect width=\"$WIDTH\" height=\"$HEIGHT\" fill=\"$ground\"/>\n${on_grid()}\n${vampyr.VAMPIRE_DEFS}<g transform=\"translate(240 380) scale(.86 .95) translate(-240 -380)\">${vampyr.CAPE}</g>\n${plain(vampyr.still_head(w.face))}\n<circle cx=\"240\" cy=\"381\" r=\"140\" fill=\"#000\" fill-opacity=\".28\"/><circle cx=\"240\" cy=\"375\" r=\"138.5\" fill=\"#fff\"/></g>\n")
+    if !w.mark.is_empty() {
+        let wide = (width_of(w.mark, true, 30) ?? 1000).to_f64() / 1000.0
+        let size = std.num.min(170.0, 172.0 / std.num.max(wide, 0.1))
+        put_text(mut o, w.mark, ACROSS + 240.0 * SCALE - wide * size / 2.0, DOWN + 375.0 * SCALE + size * 0.35, size, true, 30, BLOOD)
     }
-    o.push_str(STICKER)
-    put_cells(mut o, f)
-    put_text(mut o, "vampyr", LEFT, 124.0, 34.0, true, 35, INK)
-    let who = if f.login.is_empty() { "" } else { "@${f.login}" }
-    // The longest usernames get smaller letters, to stay clear of the brand.
-    let wide = std.num.max(width_of(who, true, 0) ?? 0, 1).to_f64() / 1000.0
-    let small = std.num.min(24.0, 390.0 / wide)
-    put_text(mut o, who, LEFT + ROOM - wide * small, 122.0, small, true, 0, INK)
-    let lines = r.diagnosis.title.split("\n")
-    let size = fitting(lines, if lines.len() > 1 { 118.0 } else { 150.0 }, 40)
-    let y = if lines.len() > 1 { 146.0 + size * 0.82 } else { 190.0 + size * 0.8 }
-    for s in lines { put_text(mut o, s, LEFT - size * 0.05, y, size, true, 40, BLOOD); y += size * 0.93 }
-    y += if lines.len() > 1 { 0.0 - size * 0.93 + 62.0 } else { 0.0 - size * 0.93 + 84.0 }
-    y = put_lines(mut o, r.diagnosis.lead, y, 32.0, true, INK, 2)
-    let _ = put_lines(mut o, r.diagnosis.summary, y, 25.0, false, SOFT, if lines.len() > 1 { 2 } else { 3 })
-    // In the blood, where no diagnosis is ever in the way.
-    let long = std.num.max(width_of(address, true, 0) ?? 0, 1).to_f64() / 1000.0
-    put_text(mut o, address, 844.0, 530.0, std.num.min(24.0, 334.0 / long), true, 0, "#f8dcdd")
+    let lines = w.title.split("\n")
+    let size = fitting(lines, if lines.len() > 1 { 116.0 } else { 128.0 }, 40)
+    let lead = wrap(w.lead, true, (ROOM * 1000.0 / 38.0).to_u64()).len().to_f64()
+    // Two long lines on top leave no room for this.
+    let more = if w.more.is_empty() || lines.len().to_f64() + lead > 3.0 && (width_of(w.more, false, 0) ?? 0) > (ROOM * 1000.0 / 27.0).to_u64() { 0.0 } else { std.num.min(wrap(w.more, false, (ROOM * 1000.0 / 27.0).to_u64()).len(), 2).to_f64() }
+    // The words are in the middle of what the address at the bottom leaves.
+    let tall = (if w.who.is_empty() { 0.0 } else { 46.0 }) + lines.len().to_f64() * size * 0.92 + 24.0 + lead * 47.0 + more * 34.0
+    let y = std.num.max(268.0 - tall / 2.0, 48.0)
+    if !w.who.is_empty() {
+        // The longest usernames get smaller letters.
+        let small = std.num.min(32.0, ROOM / (std.num.max(width_of(w.who, true, 0) ?? 0, 1).to_f64() / 1000.0))
+        put_text(mut o, w.who, LEFT, y + 28.0, small, true, 0, ink)
+        y += 46.0
+    }
+    y += size * 0.76
+    for s in lines { put_text(mut o, s, LEFT - size * 0.05, y, size, true, 40, loud); y += size * 0.92 }
+    y += 24.0 + 38.0 - size * 0.7
+    y = put_lines(mut o, w.lead, y, 38.0, true, ink, 3)
+    let _ = put_lines(mut o, w.more, y, 27.0, false, ink, more.to_u64())
+    let long = std.num.max(width_of(w.address, true, 0) ?? 0, 1).to_f64() / 1000.0
+    let small = std.num.min(27.0, (ROOM - 44.0) / long)
+    let (pill, letters) = if ground == BLOOD { ("#ffffff", BLOOD) } else { (BLOOD, "#ffffff") }
+    o.push_str("<rect x=\"${vampyr.dec(LEFT)}\" y=\"528\" width=\"${vampyr.dec(long * small + 44.0)}\" height=\"58\" rx=\"8\" fill=\"$pill\"/>")
+    put_text(mut o, w.address, LEFT + 22.0, 566.0, small, true, 0, letters)
     o.push_str("</svg>")
     o.into_str() ?? ""
 }
 
-/// The front page's card.
-pub fn front_card_png(address: str) -> Vec<u8> fails { Undrawable } {
-    let f = vampyr.Facts {
-        login: "", since: 0, until: 0, cut: false, total: 640, n: 640, hours: vampyr.sample_hours(), night: 0, weekend: 0, merges: 0, fixes: 0, one_word: 0,
-        words: [], repeat: vampyr.Said { text: "", n: 0 }, graph: false, all: 640, busy_day: 0, busy: 1, streak: 1, gap: 0, back: 0, active: 1, off: 0,
-        prayers: 0, prayer: "", regrets: 0, regret: "", blood_type: "",
+/// His hands, and the holes once he has bitten.
+priv fn front_svg(bitten: bool) -> str {
+    let o = std.bytes.Bytes.with_capacity(8_000)
+    open_svg(mut o)
+    o.push_str("${on_grid()}${if bitten { vampyr.HOLES } else { "" }}${vampyr.HANDS}</g></svg>")
+    o.into_str() ?? ""
+}
+
+/// `over` on top of `under`, by `part` of 255.
+priv fn mix(under: u8, over: u8, part: u64) -> u8 { ((under.to_u64() * (255 - part) + over.to_u64() * part + 127) / 255).to_u8() }
+
+/// Puts the photo into the circle, without its color: that's what he drank.
+priv fn put_photo(mut pixels: [u8], photo: image.Image) {
+    let (cx, cy) = (ACROSS + 240.0 * SCALE, DOWN + 375.0 * SCALE)
+    let (left, top) = ((cx - RADIUS).to_u64(), (cy - RADIUS).to_u64())
+    let side = photo.w.to_u64()
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = ((left + x).to_f64() + 0.5 - cx, (top + y).to_f64() + 0.5 - cy)
+            let edge = RADIUS - (dx * dx + dy * dy).sqrt() + 0.5
+            if edge <= 0.0 { continue }
+            let from = (y * side + x) * 4
+            let gray = photo.pixels[from].to_f64() * 0.2126 + photo.pixels[from + 1].to_f64() * 0.7152 + photo.pixels[from + 2].to_f64() * 0.0722
+            let pale = std.num.min(std.num.max((gray * 1.2 - 128.0) * 0.8 + 134.0, 0.0), 255.0).to_u8()
+            let part = (std.num.min(edge, 1.0) * photo.pixels[from + 3].to_f64()).to_u64()
+            let to = ((top + y) * WIDTH + left + x) * 4
+            for i in 0..3 { pixels[to + i] = mix(pixels[to + i], pale, part) }
+        }
     }
-    let r = vampyr.examine(move f, .En)
-    r.diagnosis.title = "Give\nblood"
-    r.diagnosis.lead = "A blood test for your GitHub."
-    r.diagnosis.summary = "Enter a username. Get a diagnosis."
-    card_png(r, address)?
 }
 
 pub struct Undrawable { why: str }
 
-/// The card as PNG.
-pub fn card_png(r: vampyr.Report, address: str) -> Vec<u8> fails { Undrawable } { png_of(card_svg(r, address), WIDTH, HEIGHT)? }
+/// GitHub has only these two. All of `image.decode` would make the page a third bigger.
+priv fn read_photo(photo: [u8]) -> image.Image fails { image.Error } {
+    if photo[0] == 0x89 { image.png_decode(photo, image.Caps.default(), .Libpng)? } else { image.jpeg_decode(photo, image.Caps.default(), 8)? }
+}
+
+/// The middle of the photo as a square that covers the circle. `.None` when it can't be read.
+priv fn square(photo: [u8]) -> Option<image.Image> {
+    if photo.is_empty() { return .None }
+    let src = read_photo(photo) catch { _ => return .None }
+    let (w, h) = (src.w.to_u64(), src.h.to_u64())
+    let side = std.num.min(w, h)
+    if side == 0 { return .None }
+    let (x0, y0) = ((w - side) / 2, (h - side) / 2)
+    let cut: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for y in 0..side { for x in 0..side * 4 { cut.push(src.pixels[((y0 + y) * w + x0) * 4 + x]) } }
+    let size = (RADIUS * 2.0 + 2.0).to_u32()
+    let out = image.resample(image.Image { w: side.to_u32(), h: side.to_u32(), pixels: cut }, size, size, .Lanczos) catch { _ => return .None }
+    .Some(out)
+}
+
+priv fn draw(move w: Words, photo: [u8]) -> Vec<u8> fails { Undrawable } {
+    let face = square(photo)
+    if face.is_some() { w.mark = "" }
+    let under = svg.render(std.bytes.of_str(back_svg(w)), WIDTH, HEIGHT) catch { _ => fail Undrawable { why: "svg" } }
+    if face is .Some(p) { put_photo(mut under.pixels, p) }
+    let over = svg.render(std.bytes.of_str(front_svg(!w.face.is_empty())), WIDTH, HEIGHT) catch { _ => fail Undrawable { why: "svg" } }
+    for at in 0..WIDTH * HEIGHT {
+        let part = over.pixels[at * 4 + 3].to_u64()
+        if part == 0 { continue }
+        for i in 0..3 { under.pixels[at * 4 + i] = mix(under.pixels[at * 4 + i], over.pixels[at * 4 + i], part) }
+    }
+    image.png_encode(image.Image { w: WIDTH.to_u32(), h: HEIGHT.to_u32(), pixels: move under.pixels }) catch { _ => fail Undrawable { why: "png" } }
+}
+
+/// Somebody's card. `address` is where to get one: people also post the picture without a link.
+pub fn card_png(r: vampyr.Report, photo: [u8], address: str) -> Vec<u8> fails { Undrawable } {
+    draw(Words {
+        face: vampyr.kind_of(r.facts).face.clone(), who: "@${r.facts.login}", title: r.diagnosis.title.clone(), lead: r.diagnosis.lead.clone(),
+        more: r.diagnosis.summary.clone(), mark: "?", address: address.clone(),
+    }, photo)?
+}
+
+/// The card of a diagnosis, for links to anybody who has it. Without one it is the front page's.
+pub fn kind_card_png(kind: Option<vampyr.Kind>, address: str) -> Vec<u8> fails { Undrawable } {
+    let words = if kind is .Some(k) {
+        Words { face: k.face.clone(), who: "Diagnosis", title: k.title.clone(), lead: k.line.clone(), more: "What’s yours?", mark: "?", address: address.clone() }
+    } else {
+        Words { face: "", who: "", title: "You’re\nnext.", lead: "A blood test for your GitHub.", more: "", mark: "@you", address: address.clone() }
+    }
+    draw(words, [])?
+}
 
 priv fn png_of(drawing: str, wide: u64, high: u64) -> Vec<u8> fails { Undrawable } {
     let s = svg.render(std.bytes.of_str(drawing), wide, high) catch { _ => fail Undrawable { why: "svg" } }

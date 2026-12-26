@@ -16,13 +16,15 @@ priv fn Site.file(p: Site, path: str) -> str { "${esc(p.base)}$path" }
 /// GitHub Pages can't send headers, so this says what the page may load. The browser runs
 /// WebAssembly and asks GitHub itself, and a public service for the contribution graph: GitHub
 /// doesn't let other sites read that.
-priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com https://github-contributions-api.jogruber.de; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
+priv const POLICY: str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.github.com https://avatars.githubusercontent.com https://github-contributions-api.jogruber.de; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; manifest-src 'self'; form-action 'self'; base-uri 'none'"
 
 priv fn put_head(mut o: std.bytes.Bytes, p: Site, title: str, about: str, path: str, image: str, listed: bool) {
     let (t, a) = (esc(title), esc(about))
     o.push_str("<!doctype html>\n<html lang=\"${p.lang.pick("en", "ko")}\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#cfd8dc\">\n<title>$t</title>\n<meta name=\"description\" content=\"$a\">\n")
     if !listed { o.push_str("<meta name=\"robots\" content=\"noindex\">\n") }
-    o.push_str("<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"vampyr\">\n<meta property=\"og:title\" content=\"$t\">\n<meta property=\"og:description\" content=\"$a\">\n<meta property=\"og:url\" content=\"${esc(p.origin)}${p.link(path)}\">\n")
+    o.push_str("<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"vampyr\">\n<meta property=\"og:title\" content=\"$t\">\n<meta property=\"og:description\" content=\"$a\">\n")
+    // Without an address of its own a page keeps the one it was shared with.
+    if !path.is_empty() { o.push_str("<meta property=\"og:url\" content=\"${esc(p.origin)}${p.link(path)}\">\n") }
     o.push_str("<meta property=\"og:image\" content=\"${esc(p.origin)}${p.file(image)}\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"$t\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
     o.push_str("<link rel=\"icon\" href=\"${p.file("/favicon.ico")}\" sizes=\"32x32\">\n<link rel=\"icon\" href=\"${p.file("/icon.svg")}\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"${p.file("/apple-touch-icon.png")}\">\n<link rel=\"manifest\" href=\"${p.file("/site.webmanifest")}\">\n<link rel=\"stylesheet\" href=\"${p.file("/vampyr.css")}\">\n<script src=\"${p.file("/vampyr.js")}\" type=\"module\"></script>\n</head>\n<body>\n<main>\n")
 }
@@ -152,8 +154,21 @@ priv fn query_value(s: str) -> str {
     out
 }
 
-/// The report for one person. `filed` means that the site has it and its card as files.
-pub fn report_page(p: Site, r: Report, filed: bool) -> str {
+/// Who a report is shown to: somebody who opened a page of the site, the person who asked for it,
+/// or somebody who opened a link that was shared.
+@derive(Copy, Eq)
+pub enum Shown { Filed, Asked, Shared }
+
+/// What people post along with a link to a report.
+priv fn post_text(l: Lang, r: Report, shown: Shown) -> str {
+    let name = r.diagnosis.title.replace("\n", " ")
+    let whose = if shown == .Asked { l.pick("my", "제") } else { l.pick("${r.facts.login}’s", "${r.facts.login}의") }
+    l.pick("A vampire drank $whose GitHub.\n\nDiagnosis: $name. ${r.diagnosis.lead}\n\nYou’re next:", "뱀파이어가 $whose GitHub을 마셨습니다.\n\n진단: $name. ${r.diagnosis.lead}\n\n다음은 당신입니다:")
+}
+
+/// The report for one person. A `Filed` one and its card are files of the site.
+pub fn report_page(p: Site, r: Report, shown: Shown) -> str {
+    let filed = shown == .Filed
     let l = p.lang
     let f = r.facts
     let d = r.diagnosis
@@ -170,16 +185,20 @@ pub fn report_page(p: Site, r: Report, filed: bool) -> str {
     put_title(mut o, d.title)
     o.push_str("<p class=\"summary\"><strong>${esc(d.lead)}</strong> ${esc(d.summary)}</p>\n</section>\n")
     put_hours(mut o, l, f)
-    o.push_str("</div>\n</div>\n<section class=\"bench\" aria-labelledby=\"results-heading\">\n<h2 id=\"results-heading\">${l.pick("Results", "결과")}</h2>\n<div class=\"abnormal\">\n<div>\n")
+    o.push_str("</div>\n</div>\n")
+    // The link shows the diagnosis before anybody opens it. The picture has the rest.
+    let shared = if filed { path.clone() } else { "/is/${kind_of(f).slug}/?u=${f.login}" }
+    let post = "https://x.com/intent/post?text=${query_value(post_text(l, r, shown))}&amp;url=${query_value("${p.origin}${p.link(shared)}")}"
+    o.push_str("<div class=\"share\"><a class=\"post\" href=\"$post\" target=\"_blank\" rel=\"noopener\" data-share=\"${l.pick("Share", "공유하기")}\">${l.pick("Post to X", "X에 올리기")}</a>\n<a class=\"save\"${if filed { " href=\"${p.file("${path}card.png")}\"" } else { "" }} download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a>\n<p role=\"status\" data-done=\"${l.pick("Picture copied. Paste it into the post.", "그림을 복사했습니다. 글에 붙여 넣으세요.")}\">${l.pick("Copies the picture too. Paste it into the post.", "그림도 복사됩니다. 글에 붙여 넣으세요.")}</p></div>\n")
+    o.push_str("<section class=\"bench\" aria-labelledby=\"results-heading\">\n<h2 id=\"results-heading\">${l.pick("Results", "결과")}</h2>\n<div class=\"abnormal\">\n<div>\n")
     put_result(mut o, l, r.main, if d.healthy { "critical healthy" } else { "critical" })
     o.push_str("</div>\n<div class=\"result-group high\">\n")
     for x in r.odd { put_result(mut o, l, x, "high") }
     o.push_str("</div>\n</div>\n<div class=\"after-results\">\n<div class=\"result-group normal\">\n")
     for x in r.normal { put_result(mut o, l, x, "normal") }
     o.push_str("</div>\n<section class=\"prescription\" aria-labelledby=\"rx-heading\">\n<h2 id=\"rx-heading\">${l.pick("Prescription", "처방")}</h2>\n<p>${esc(d.rx)}</p>\n</section>\n</div>\n<div class=\"next\">\n")
-    put_form(mut o, p, l.pick("Test someone else", "다른 사람도 검사하기"), "")
-    let post = l.pick("${f.login}’s GitHub blood test: $name. ${d.lead}", "${f.login}의 GitHub 피검사 결과: $name. ${d.lead}")
-    o.push_str("<div class=\"share\"><a class=\"save\"${if filed { " href=\"${p.file("${path}card.png")}\"" } else { "" }} download=\"vampyr-${f.login}.png\">${l.pick("Save picture", "그림 저장")}</a>\n<a class=\"post\" href=\"https://x.com/intent/post?text=${query_value(post)}&amp;url=${query_value("${p.origin}${p.link(path)}")}\" target=\"_blank\" rel=\"noopener\">${l.pick("Post to X", "X에 올리기")}</a></div>\n</div>\n</section>\n")
+    put_form(mut o, p, l.pick("Who’s next?", "다음은 누구?"), "")
+    o.push_str("</div>\n</section>\n")
     let (from, to) = (month_name(f.since, l), month_name(f.until, l))
     let when = if from == to { from.clone() } else { l.pick("$from to $to", "$from부터 ${to}까지") }
     let cut = if f.cut { l.pick(" Only ${comma(f.n)} of about ${comma(f.total)} commits were counted.", " 커밋 약 ${comma(f.total)}개 중 ${comma(f.n)}개만 셌습니다.") } else { "" }
@@ -251,15 +270,26 @@ pub fn home_page(p: Site, patients: Patients) -> str {
 
 /// The page at `/report/`. Its script tests whoever `?u=` names, and puts the report in its place.
 /// The people in `patients` have pages of their own to go to.
-pub fn waiting_page(p: Site, patients: Patients) -> str {
+///
+/// With a `kind`, links to it show that diagnosis: `/is/vampire/?u=name` is what people share.
+pub fn waiting_page(p: Site, patients: Patients, kind: Option<Kind>) -> str {
     let l = p.lang
     let known: Vec<str> = []
     for list in [patients.blood.view_of(), patients.others.view_of()] { for f in list { known.push(f.login.clone()) } }
     let o = std.bytes.Bytes.with_capacity(48_000)
-    put_head(mut o, p, l.pick("A GitHub blood test", "GitHub 피검사"), l.pick("Open it to see the diagnosis.", "열면 진단이 나옵니다."), "/report/", "/card.png", false)
+    if kind is .Some(k) {
+        let title = l.pick(k.title, k.title_ko).replace("\n", " ")
+        put_head(mut o, p, l.pick("Diagnosis: $title", "진단: $title"), l.pick("${k.line} What’s yours?", "${k.line_ko} 당신은?"), "", "/is/${k.slug}.png", false)
+    } else {
+        put_head(mut o, p, l.pick("A GitHub blood test", "GitHub 피검사"), l.pick("Open it to see the diagnosis.", "열면 진단이 나옵니다."), "/report/", "/card.png", false)
+    }
     o.push_str("<div class=\"den\">\n")
     put_languages(mut o, p, "/report/")
-    o.push_str("<div class=\"vampire\" data-mood=\"wait\" data-face=\"tipsy\">\n$VAMPIRE_BACK\n<div class=\"prey\"><img alt=\"\"><img alt=\"\"></div>\n$VAMPIRE_FRONT\n</div>\n")
+    o.push_str("<div class=\"vampire\" data-mood=\"wait\" data-face=\"tipsy\">\n")
+    put_vampire_back(mut o)
+    o.push_str("\n<div class=\"prey\"><img alt=\"\"><img alt=\"\"></div>\n")
+    put_vampire_front(mut o)
+    o.push_str("\n</div>\n")
     o.push_str("<h1>${l.pick("Finding a vein", "혈관 찾는 중")}</h1>\n<p id=\"status\" role=\"status\" data-known=\"${esc(std.text.join(known, " "))}\"")
     let words = [
         ("tasting", l.pick("Tasting @{who}", "@{who} 시음 중")),

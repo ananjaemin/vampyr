@@ -121,7 +121,7 @@ h1 { white-space: nowrap; }
 .hour.night .hour-tick { font-weight: 700; }
 .hour:not(:nth-child(6n + 1), :last-child) .hour-tick { display: none; }
 
-.bench { width: min(1180px, 100% - 80px); margin: 56px auto 0; }
+.bench { width: min(1180px, 100% - 80px); margin: 44px auto 0; }
 .bench > h2 {
   font-size: clamp(43px, 4.1vw, 60px);
   line-height: 1;
@@ -375,7 +375,16 @@ footer.front { margin-top: 36px; }
 }
 .summary { overflow-wrap: anywhere; }
 
-.share { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Right under the tube. On a phone the tube is taller than the screen, so there it waits at the bottom. */
+.share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: min(1180px, 100% - 80px); margin: 14px auto 0; }
+.share p { display: none; margin-inline-start: 6px; color: var(--soft); font-size: var(--label-size); }
+.share p.on { display: block; }
+@media (max-width: 700px) {
+  .share { position: sticky; bottom: 0; z-index: 2; width: 100%; margin: 0; padding: 10px 24px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(#cfd8dc00, var(--bench) 12px); }
+  .share a { flex: 1; }
+  .share .post { flex: 1.6; }
+  .share p { flex: 1 0 100%; margin: 0; text-align: center; }
+}
 .save { display: inline-grid; place-items: center; height: 46px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 4px; font-weight: 700; white-space: nowrap; text-decoration: none; }
 .save:hover { background: #e4eaec; }
 .save:not([href]) { opacity: .5; }
@@ -495,10 +504,11 @@ footer.front { margin-top: 36px; }
   ::view-transition-new(root) { animation-duration: 300ms; animation-delay: 150ms; }
   article .stage { animation: slide-in 700ms cubic-bezier(.2, .8, .2, 1) backwards; }
   article .surface { animation: fill 1000ms 350ms cubic-bezier(.4, .3, .2, 1) backwards; }
-  article :is(h1, .summary, .bench) { animation: come-up 500ms 550ms cubic-bezier(.2, .8, .2, 1) backwards; }
+  article :is(h1, .summary, .share, .bench) { animation: come-up 500ms 550ms cubic-bezier(.2, .8, .2, 1) backwards; }
   article .summary { animation-delay: 700ms; }
   article .hour-list { animation: draw 800ms 700ms cubic-bezier(.4, 0, .3, 1) backwards; }
-  article .bench { animation-delay: 850ms; }
+  article .share { animation-delay: 850ms; }
+  article .bench { animation-delay: 950ms; }
   article .scale-pin { animation: measure 700ms 1000ms cubic-bezier(.3, .7, .2, 1) backwards; }
 }
 @keyframes slide-in { from { transform: translateX(64px); opacity: 0; } }
